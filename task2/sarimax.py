@@ -6,7 +6,7 @@ from carregar import limpar_natal
 from config import H, M, SERIES, TRAIN_END, pasta_figuras
 from features import calendario
 from residuos import diagnosticar_residuos
-from sarima import ORDENS
+from sarima import ordens
 
 COVARIAVEIS = ["snap", "evento_Cultural", "evento_National", "evento_Religious", "evento_Sporting", "thanksgiving"]
 
@@ -29,8 +29,7 @@ def plotar_previsao(y: pd.Series, y_val: pd.Series, prev, s: str, titulo: str) -
 def sarimax(treino: pd.DataFrame, val: pd.DataFrame, cov: pd.DataFrame) -> pd.DataFrame:
     datas_val = pd.date_range(TRAIN_END + pd.Timedelta(days=1), periods=H, freq="D")
     previsoes = []
-    for s in SERIES:
-        ordem, sazonal = ORDENS[s]
+    for s, (ordem, sazonal) in ordens().items():
         titulo = f"SARIMAX{ordem}{sazonal}_{M} com SNAP e eventos"
         X = calendario(treino.index.append(datas_val), cov, s, 0.0, 1.0)[COVARIAVEIS]
         res = SARIMAX(limpar_natal(treino[s]), exog=X.loc[treino.index], order=ordem,

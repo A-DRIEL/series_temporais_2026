@@ -1,9 +1,5 @@
-import os
 from pathlib import Path
 import pandas as pd
-
-# Sem isso o joblib tenta o `wmic` (removido do Windows 11) e imprime um traceback inofensivo.
-os.environ.setdefault("LOKY_MAX_CPU_COUNT", str(os.cpu_count()))
 
 
 ROOT = Path(__file__).resolve().parent
@@ -14,7 +10,6 @@ SERIES = ["store_total", "FOODS", "HOBBIES"]
 H = 28  # horizonte de validação
 M = 7  # sazonalidade semanal
 TRAIN_END = pd.Timestamp("2016-03-27")
-MODELOS_TASK1 = ["media", "naive", "naive_sazonal", "drift", "sarima"]
 # Estratégia direta: todo lag é >= H, então o lag de um dia da validação sempre cai no treino.
 LAGS = [28, 35, 42, 49]
 JANELA_MEDIA = (28, 55)  # média de y[t-28], ..., y[t-55]

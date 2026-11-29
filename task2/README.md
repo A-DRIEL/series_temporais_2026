@@ -7,7 +7,14 @@ python -m pip install -r requirements.txt
 python main.py
 ```
 
-O `main.py` reaproveita as linhas da Task 1 (média, naive, naive sazonal, drift e SARIMA) exatamente como foram entregues em `previsoes_validacao.csv`, ajusta os modelos da Task 2 e regrava `previsoes_validacao.csv` e `metricas.csv`. Para refazer também o diagnóstico, os baselines e o SARIMA a partir de `dados/`, use `python main.py --refazer-task1`. O refit do SARIMA pode mudar o `yhat` na terceira casa decimal, conforme a versão do statsmodels.
+O `main.py` ajusta todos os modelos só com o treino e regrava `previsoes_validacao.csv`, `metricas.csv` e as figuras. Com `--diagnostico`, refaz também as figuras de diagnóstico.
+
+As escolhas (ordem do SARIMA e hiperparâmetros das classes da Task 2) ficam gravadas em `selecao/escolhas.json` e saem de `selecao.py`. Esse script usa só o treino e não lê a validação. Ele demora mais, por isso fica separado; para refazer as escolhas:
+
+```shell
+python selecao.py                    # todas as famílias
+python selecao.py --familias sarima  # uma só
+```
 
 Check público da Task 2 (padrão `--ate rede`; aceita `--ate linear` ou `--ate arvore`):
 
@@ -88,33 +95,48 @@ O código está em `sarima.py`. O ajuste usa só o treino (até 2016-03-27), com
 
 ### Como as ordens foram escolhidas
 
-1. **Diferenciação.** A ACF no nível tem picos de $\sim 0{,}8$ em $7, 14, \dots$ que quase não caem, então usamos $D = 1$ com $m = 7$ nas três séries. Depois de $(1 - B^7)$ o ADF rejeita raiz unitária nas três ($p < 10^{-26}$).
-2. **Ponto de partida pela ACF/PACF de $(1 - B^7)y$.** Pico isolado na defasagem $7$ da ACF e PACF caindo em $7, 14, 21, 28$ dão $Q = 1$ e $P = 0$. Nas defasagens baixas, a ACF cai aos poucos e a PACF corta na $1$, o que dá $p = 1$. O ponto de partida é o $\text{SARIMA}(1,0,0)(0,1,1)_7$.
-3. **Refino por AIC/BIC no treino**, comparando com modelos vizinhos (a tabela é impressa pelo `main.py`):
+A ordem é escolhida em `sarima.selecionar()` (rodado por `python selecao.py --familias sarima`). A grade inteira, com AIC, BIC, convergência e raízes, fica em `selecao/sarima.csv`. A ordem vencedora e os coeficientes ficam em `selecao/escolhas.json`. As regras foram fixadas nesta ordem, só com o treino:
 
-| Modelo | store_total (AIC / BIC) | FOODS (AIC / BIC) | HOBBIES (AIC / BIC) |
+1. **$D = 1$ pelo diagnóstico.** A ACF no nível tem picos de $\sim 0{,}8$ em $7, 14, \dots$ que quase não caem (`figuras/diagnostico/diagnostico_*.png`), então usamos $D = 1$ com $m = 7$ nas três séries.
+2. **$d$ por teste de estacionariedade, depois da diferença sazonal.** Começando em $d = 0$, testamos $(1 - B)^d (1 - B^7) y$ com o ADF ($H_0$: raiz unitária) e o KPSS ($H_0$: estacionária). Paramos no menor $d$ em que o ADF rejeita **e** o KPSS não rejeita, a $5\%$. Se os dois discordam, diferenciamos mais uma vez. Essa é a regra declarada para margens pequenas entre duas diferenciações.
+
+   | Série | $d$ | ADF $p$ | KPSS $p$ | Resultado |
+   |---|---|---|---|---|
+   | store_total | $0$ | $3{,}5 \times 10^{-30}$ | $\ge 0{,}10$ | estacionária |
+   | FOODS | $0$ | $7{,}8 \times 10^{-28}$ | $\ge 0{,}10$ | estacionária |
+   | HOBBIES | $0$ | $5{,}7 \times 10^{-27}$ | $\ge 0{,}10$ | estacionária |
+
+   O statsmodels trunca o $p$ do KPSS em $0{,}10$; a estatística fica abaixo do valor crítico de $10\%$. Assim, $d = 0$ nas três séries. **Na Task 1, o $d = 1$ de HOBBIES tinha saído do AIC, comparando modelos com diferenciações diferentes. Isso não vale, porque a verossimilhança de séries diferenciadas de forma diferente não é comparável.**
+3. **Com $d$ e $D$ fixos, grade automática por AIC.** Usamos $p, q \in \{0, 1, 2\}$ e $P, Q \in \{0, 1\}$, ou seja, $36$ modelos por série, todos com o mesmo $d = 0$ e $D = 1$. Vence o menor AIC entre os que convergiram. O ponto de partida da ACF/PACF de $(1 - B^7)y$, o $\text{SARIMA}(1,0,0)(0,1,1)_7$, está dentro da grade.
+4. **Restrições ligadas.** `enforce_stationarity=True` e `enforce_invertibility=True`, com `maxiter=1000`. Todos os $108$ ajustes convergiram.
+5. **Raiz AR quase unitária fica fora.** Sai da disputa o candidato com raiz do AR não sazonal de módulo $< 1{,}05$. Essa regra entrou depois de vermos, **no treino**, que o menor AIC era sempre um $(2,0,2)$ com raiz AR $\approx 1{,}00$ e raiz MA $\approx 1{,}04$. As duas quase se cancelam, e o AR encostado em $1$ é um $d = 1$ disfarçado, contra o que a regra 2 decidiu. Saíram $5$ candidatos em store_total, $4$ em FOODS e $10$ em HOBBIES. Os modelos descartados com menor AIC foram o $(2,0,2)(1,1,1)_7$ em store_total e FOODS e o $(2,0,2)(0,1,1)_7$ em HOBBIES.
+
+Os quatro primeiros colocados de cada série depois das regras 3 a 5 (AIC / BIC):
+
+| Posição | store_total | FOODS | HOBBIES |
 |---|---|---|---|
-| $(1,0,0)(0,1,1)_7$ | $27773{,}9$ / $27790{,}6$ | $26692{,}7$ / $26709{,}3$ | $22062{,}4$ / $22079{,}0$ |
-| $(1,0,1)(0,1,1)_7$ | $\mathbf{27761{,}4}$ / $\mathbf{27783{,}5}$ | $\mathbf{26678{,}1}$ / $\mathbf{26700{,}3}$ | $22020{,}8$ / $22043{,}0$ |
-| $(2,0,0)(0,1,1)_7$ | $27763{,}3$ / $27785{,}4$ | $26680{,}6$ / $26702{,}7$ | $22041{,}9$ / $22064{,}1$ |
-| $(1,0,1)(1,1,1)_7$ | $27763{,}4$ / $27791{,}1$ | $26679{,}9$ / $26707{,}5$ | $22018{,}7$ / $22046{,}4$ |
-| $(0,1,1)(0,1,1)_7$ | $27907{,}4$ / $27924{,}0$ | $26891{,}8$ / $26908{,}4$ | $22032{,}9$ / $22049{,}5$ |
-| $(1,1,1)(0,1,1)_7$ | $27769{,}0$ / $27791{,}1$ | $26692{,}4$ / $26714{,}5$ | $\mathbf{21996{,}5}$ / $\mathbf{22018{,}7}$ |
+| 1º | $(1,0,2)(0,1,1)_7$: $27758{,}3$ / $27786{,}0$ | $(1,0,2)(0,1,1)_7$: $26674{,}0$ / $26701{,}7$ | $(2,0,0)(0,1,1)_7$: $22041{,}9$ / $22064{,}1$ |
+| 2º | $(1,0,1)(0,1,1)_7$: $27761{,}4$ / $27783{,}6$ | $(1,0,2)(1,1,1)_7$: $26675{,}7$ / $26708{,}9$ | $(2,0,0)(1,1,1)_7$: $22043{,}8$ / $22071{,}5$ |
+| 3º | $(2,0,0)(0,1,1)_7$: $27763{,}3$ / $27785{,}4$ | $(1,0,1)(0,1,1)_7$: $26678{,}1$ / $26700{,}3$ | $(0,0,2)(0,1,1)_7$: $22059{,}0$ / $22081{,}1$ |
+| 4º | $(1,0,1)(1,1,1)_7$: $27763{,}4$ / $27791{,}1$ | $(1,0,1)(1,1,1)_7$: $26679{,}9$ / $26707{,}5$ | $(0,0,2)(1,1,1)_7$: $22061{,}0$ / $22088{,}7$ |
+
+As margens até o $2^\circ$ colocado são pequenas ($\Delta\text{AIC} = 3{,}1$, $1{,}7$ e $1{,}9$). Elas não foram desempatadas pela validação: vale o menor AIC, como fixado na regra 3.
 
 ### Modelos escolhidos
 
-| Série | Modelo | $\phi_1$ | $\theta_1$ | $\Theta_1$ |
-|---|---|---|---|---|
-| store_total | $\text{SARIMA}(1,0,1)(0,1,1)_7$ | $0{,}622$ | $-0{,}207$ | $-0{,}850$ |
-| FOODS | $\text{SARIMA}(1,0,1)(0,1,1)_7$ | $0{,}678$ | $-0{,}186$ | $-0{,}860$ |
-| HOBBIES | $\text{SARIMA}(1,1,1)(0,1,1)_7$ | $0{,}159$ | $-0{,}947$ | $-0{,}999$ |
+| Série | Modelo | $\phi_1$ | $\phi_2$ | $\theta_1$ | $\theta_2$ | $\Theta_1$ | Menor raiz AR / MA |
+|---|---|---|---|---|---|---|---|
+| store_total | $\text{SARIMA}(1,0,2)(0,1,1)_7$ | $0{,}801$ | — | $-0{,}388$ | $-0{,}115$ | $-0{,}870$ | $1{,}25$ / $1{,}71$ |
+| FOODS | $\text{SARIMA}(1,0,2)(0,1,1)_7$ | $0{,}795$ | — | $-0{,}303$ | $-0{,}102$ | $-0{,}875$ | $1{,}26$ / $1{,}98$ |
+| HOBBIES | $\text{SARIMA}(2,0,0)(0,1,1)_7$ | $0{,}230$ | $0{,}112$ | — | — | $-0{,}902$ | $2{,}13$ / — |
 
-- **store_total e FOODS:** acrescentar um $\text{MA}(1)$ ao ponto de partida reduz AIC e BIC. O $\text{AR}$ sazonal ($P = 1$) piora os dois critérios. Não usamos $d = 1$ porque o $(1,1,1)(0,1,1)_7$ tem BIC maior e a série, depois da diferença sazonal, já é estacionária.
-- **HOBBIES:** é a única série em que os modelos com $d = 1$ ganham dos com $d = 0$, o que combina com a quebra de nível de 2013 vista no diagnóstico. O $(1,1,1)(0,1,1)_7$ tem o menor AIC e BIC. O $\Theta_1 \approx -1$ fica na fronteira de invertibilidade: é o que o diagnóstico já indicava, uma sazonalidade semanal quase determinística.
+- **Coeficientes perto de $-1$.** Nenhum dos três vencedores tem coeficiente com $|\cdot| > 0{,}95$. O mais perto de $-1$ é o $\Theta_1$ sazonal, entre $-0{,}87$ e $-0{,}90$. Ele indica uma sazonalidade semanal forte e quase determinística, como o diagnóstico já mostrava, mas ainda dentro da região de invertibilidade.
+- **Mudança em HOBBIES.** O modelo da Task 1, $(1,1,1)(0,1,1)_7$, tinha $\Theta_1 = -0{,}999$, na fronteira de invertibilidade, e um $d = 1$ que o teste não sustenta. Com $d = 0$, HOBBIES fica com um $\text{AR}(2)$ não sazonal e o mesmo $\text{MA}(1)$ sazonal das outras séries.
+- **store_total e FOODS.** Ganham um $\theta_2$ pequeno em relação ao $(1,0,1)(0,1,1)_7$ da Task 1.
 
 ### Resíduos
 
-As figuras `figuras/sarima/sarima_residuos_*.png` mostram os resíduos e suas ACF/PACF. O Ljung-Box rejeita ruído branco nas três séries ($p \le 0{,}002$ em store_total, $p < 0{,}001$ em FOODS e $p = 0{,}022$ / $0{,}005$ nas defasagens $14$ / $28$ em HOBBIES), então os modelos não estão totalmente adequados. Em store_total e FOODS o que sobra é a autocorrelação nas defasagens $29\text{–}32$ (até $\sim 0{,}16$), o ciclo mensal já apontado no diagnóstico. Um SARIMA com $m = 7$ e sem regressores não consegue capturar esse ciclo. Em HOBBIES as autocorrelações que sobram são pequenas ($|\rho| < 0{,}07$) e sem padrão.
+As figuras `figuras/sarima/sarima_residuos_*.png` mostram os resíduos e suas ACF/PACF. O Ljung-Box rejeita ruído branco nas três séries ($p < 0{,}001$ nas defasagens $14$ e $28$), então os modelos não estão totalmente adequados. Em store_total e FOODS o que sobra é a autocorrelação nas defasagens $29\text{–}32$, o ciclo mensal já apontado no diagnóstico, que um SARIMA com $m = 7$ e sem regressores não consegue capturar. Por isso o `sarimax.py` acrescenta o SNAP e os eventos como regressores, com erro SARIMA de mesma ordem.
 
 ### Previsão
 

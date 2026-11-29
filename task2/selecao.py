@@ -17,7 +17,9 @@ from carregar import carregar, carregar_covariaveis
 warnings.filterwarnings("ignore")
 
 # nome -> módulo com selecionar(treino, cov) -> {série: cfg}
-FAMILIAS: dict[str, str] = {}
+FAMILIAS: dict[str, str] = {
+    "sarima": "sarima",  # d por ADF/KPSS, depois AIC com d e D fixos (não usa backtest)
+}
 
 
 def main() -> None:
