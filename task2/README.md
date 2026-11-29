@@ -32,7 +32,7 @@ Todas as figuras ficam em `figuras/`, numa subpasta por etapa. As figuras dos mo
 | `baselines/` | previsões dos quatro baselines (`baselines_previsao_*.png`) |
 | `sarima/` | previsão (`sarima_previsao_*.png`) e resíduos no treino (`sarima_residuos_*.png`) |
 | `linear/` | previsão (`linear_previsao_*.png`) e resíduos no treino (`linear_residuos_*.png`) |
-| `boosting/` | previsão (`boosting_previsao_*.png`) e resíduos no treino (`boosting_residuos_*.png`) |
+| `arvore/` | previsão (`arvore_previsao_*.png`) e resíduos no treino (`arvore_residuos_*.png`) da classe árvore (`boosting` ou `arvore` no CSV) |
 | `rede/` | previsão (`rede_previsao_*.png`) e resíduos no treino (`rede_residuos_*.png`) |
 | `metricas/` | MAE, RMSE e MASE de todos os modelos na validação, um painel por série (`metricas_mae.png`, `metricas_rmse.png`, `metricas_mase.png`) |
 
@@ -242,35 +242,28 @@ Em store_total e FOODS a recursiva vence com folga ($-4{,}5\%$ e $-8{,}7\%$ cont
 - **O que muda em HOBBIES em relação a FOODS.** HOBBIES tem ajuste e backtest próprios, com o preço da própria categoria. É mais ruidosa e não tem ciclo mensal, então nenhuma estratégia se destaca, e a regra da margem fica com a direta, que é mais simples.
 - **Validação** (só publica): MAE $193{,}5$ em store_total, $148{,}9$ em FOODS e $75{,}5$ em HOBBIES. O linear não perde para o naive sazonal em nenhuma série nem métrica. A comparação completa com as outras classes está no resumo no fim do README.
 
-## `boosting`
+## Árvore (`boosting`)
 
-O código está em `boosting.py`. Usamos *gradient boosting* de árvores baseado em histogramas (`sklearn.ensemble.HistGradientBoostingRegressor`), ajustado separadamente para cada série sobre a mesma matriz de features de `features.py` (estratégia direta, lags $\ge 28$ e padronização com média e desvio exclusivos do treino).
+O código está em `boosting.py`. O default da biblioteca não é tratado como escolha: ele é só o primeiro ponto de uma grade que roda no backtest, em duas famílias, sobre a matriz direta de `features.py` (conjunto `ambos`):
 
-### Decisões e hiperparâmetros
+- **Gradient boosting** (`HistGradientBoostingRegressor`): número de árvores (`max_iter`) $\in \{100, 300\}$, profundidade $\in \{\text{sem limite}, 3, 6\}$, mínimo por folha $\in \{20, 50\}$. Usamos `early_stopping=False`, porque senão o estimador separa uma fração embaralhada do treino, e `random_state=0`.
+- **Floresta aleatória** (`RandomForestRegressor`): número de árvores $\in \{100, 300\}$, profundidade $\in \{\text{sem limite}, 8\}$, mínimo por folha $\in \{1, 10\}$.
 
-- **Hiperparâmetros fixados a priori:** mantivemos os valores padrão da biblioteca (`learning_rate = 0.1`, `max_iter = 100`, `max_leaf_nodes = 31`, `min_samples_leaf = 20`, perda quadrática), fixando `early_stopping=False` e `random_state=0`. Nenhum hiperparâmetro foi escolhido ou ajustado olhando o erro da validação. Desligar o `early_stopping` evita que o estimador separe internamente uma fração aleatória (embaralhada) do treino para parada antecipada.
-- **Ajuste e resíduos no treino (`figuras/boosting/boosting_residuos_*.png`):** por capturar interações não lineares entre dia da semana, mês, SNAP, eventos, preço e lags, o ajuste in-sample sobe para $R^2 = 0{,}953$ em `store_total` (desvio dos resíduos de $213{,}7$), $R^2 = 0{,}946$ em `FOODS` (desvio de $162{,}3$) e $R^2 = 0{,}855$ em `HOBBIES` (desvio de $46{,}7$). Na ACF/PACF dos resíduos, a autocorrelação residual cai drasticamente em relação ao modelo linear: o lag $1$ recua para $\sim 0{,}14$ (`store_total`), $\sim 0{,}17$ (`FOODS`) e $\sim 0{,}07$ (`HOBBIES`), e os múltiplos sazonais ($7, 14, 21$) ficam quase todos dentro da banda de confiança (embora o Ljung-Box ainda rejeite ruído branco a $5\%$, com $p(14) = 5{,}4 \times 10^{-11}$ em `store_total`, $1{,}9 \times 10^{-10}$ em `FOODS` e $0{,}0015$ em `HOBBIES`).
+A família pode mudar de série para série. No CSV, a classe sai como `boosting` se vencer o gradient boosting e como `arvore` se vencer a floresta. MAE médio nas $7$ origens (tabela completa em `selecao/arvore.csv`):
 
-### Resultados na validação
+| | store_total | FOODS | HOBBIES |
+|---|---:|---:|---:|
+| Default (100 árvores, sem limite de profundidade, folha 20) | $328{,}1$ | $\mathbf{272{,}8}$ | $66{,}2$ |
+| Melhor boosting da grade | $320{,}5$ (300, prof. 3, folha 20) | $272{,}5$ (100, prof. 6, folha 20) | $64{,}2$ (100, prof. 3, folha 20) |
+| Melhor floresta da grade | $333{,}7$ | $281{,}5$ | $65{,}0$ |
+| **Vencedor** (regra da margem de $1\%$) | **100, prof. 6, folha 20** ($321{,}1$) | **default** ($272{,}8$) | **100, prof. 3, folha 20** ($64{,}2$) |
 
-As figuras `figuras/boosting/boosting_previsao_*.png` mostram a previsão dos $28$ dias ao lado do realizado.
-
-| Série | Métrica | boosting | naive sazonal | SARIMA | linear | vs. naive sazonal | vs. SARIMA | vs. linear |
-|---|---|---:|---:|---:|---:|---:|---:|---:|
-| store_total | MAE | **195,5** | 459,2 | 316,6 | 200,3 | −57,4% | −38,2% | −2,4% |
-| store_total | RMSE | 258,3 | 655,5 | 396,5 | **241,3** | −60,6% | −34,9% | +7,0% |
-| store_total | MASE | **0,449** | 1,056 | 0,728 | 0,460 | −57,4% | −38,2% | −2,4% |
-| FOODS | MAE | 175,6 | 343,9 | 223,1 | **122,0** | −48,9% | −21,3% | +44,0% |
-| FOODS | RMSE | 209,9 | 420,1 | 269,5 | **149,2** | −50,0% | −22,1% | +40,6% |
-| FOODS | MASE | 0,513 | 1,005 | 0,652 | **0,357** | −48,9% | −21,3% | +44,0% |
-| HOBBIES | MAE | 86,9 | 102,3 | **74,0** | 75,6 | −15,0% | **+17,4%** | +15,0% |
-| HOBBIES | RMSE | 105,4 | 146,7 | 95,4 | **89,1** | −28,1% | **+10,6%** | +18,3% |
-| HOBBIES | MASE | 0,951 | 1,120 | **0,810** | 0,827 | −15,0% | **+17,4%** | +15,0% |
-
-- **Contra o naive sazonal.** O `boosting` **não perde** em nenhuma série nem métrica (reduz o MAE em $57{,}4\%$ em `store_total`, $48{,}9\%$ em `FOODS` e $15{,}0\%$ em `HOBBIES`).
-- **Em `store_total`.** O `boosting` alcança o **menor MAE ($195{,}5$) e MASE ($0{,}449$) entre todos os modelos do trabalho**, superando com folga o SARIMA (−38,2%) e batendo levemente o `linear` (−2,4% em MAE/MASE, mas com RMSE 7,0% maior). Na série agregada da loja, a combinação não linear entre calendário, SNAP e nível recente ajuda a acertar os picos de fim de semana do início do mês.
-- **Em `FOODS`.** Supera com folga o naive sazonal (−48,9% no MAE) e o SARIMA (−21,3% no MAE), mas fica atrás do `linear` (+44,0% no MAE). Como a dinâmica de `FOODS` é fortemente aditiva nos efeitos de dia da semana e SNAP, a flexibilidade das $100$ árvores com até $31$ folhas sobreajusta parte das oscilações do treino ($R^2 = 0{,}946$ vs. $0{,}817$ no linear).
-- **O que muda em `HOBBIES` em relação a `FOODS`.** Com ajuste próprio e `preco_HOBBIES`, o `boosting` ganha do naive sazonal nas três métricas, mas **perde para o SARIMA** (+17,4% no MAE e +10,6% no RMSE) e para o `linear` (+15,0% no MAE). Em `HOBBIES` a razão sinal-ruído é baixa e não há ciclo mensal de SNAP; ao subir o $R^2$ de treino de $0{,}541$ (linear) para $0{,}855$, a árvore memoriza ruído específico do histórico e generaliza pior nos $28$ dias de validação.
+- **Família.** O boosting vence a floresta nas três séries, de $1{,}2\%$ (HOBBIES) a $4{,}1\%$ (store_total), então as três ficam com `boosting`.
+- **store_total.** O melhor MAE é o de 300 árvores com profundidade 3 ($320{,}5$), mas o de 100 árvores com profundidade 6 ($321{,}1$) fica a $0{,}2\%$ e vem antes na grade.
+- **FOODS.** O default fica a $0{,}1\%$ do melhor e é o primeiro da grade, então fica o default.
+- **HOBBIES, o que muda em relação a FOODS.** Vence a árvore rasa (profundidade 3). A série é mais ruidosa, e árvores profundas aprendem ruído do treino; isso aparece no backtest, sem precisar da validação.
+- **Resíduos no treino** (`figuras/arvore/arvore_residuos_*.png`). O Ljung-Box rejeita ruído branco nas três séries ($p < 10^{-10}$). Com a estratégia direta e sem lags curtos, sobra autocorrelação de curto prazo.
+- **Validação** (só publica): MAE $194{,}4$ em store_total, $180{,}3$ em FOODS e $78{,}6$ em HOBBIES. A árvore não perde para o naive sazonal em nenhuma série nem métrica.
 
 ## `rede`
 

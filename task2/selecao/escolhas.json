@@ -104,5 +104,28 @@
       "estrategia": "direta",
       "conjunto": "media"
     }
+  },
+  "arvore": {
+    "store_total": {
+      "candidato": "boosting_n100_prof6_folha20",
+      "familia": "boosting",
+      "n_arvores": 100,
+      "profundidade": 6,
+      "min_folha": 20
+    },
+    "FOODS": {
+      "candidato": "boosting_n100_profNone_folha20",
+      "familia": "boosting",
+      "n_arvores": 100,
+      "profundidade": null,
+      "min_folha": 20
+    },
+    "HOBBIES": {
+      "candidato": "boosting_n100_prof3_folha20",
+      "familia": "boosting",
+      "n_arvores": 100,
+      "profundidade": 3,
+      "min_folha": 20
+    }
   }
 }

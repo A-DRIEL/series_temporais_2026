@@ -4,8 +4,10 @@ from matplotlib.patches import Patch
 
 from config import pasta_figuras, SERIES
 
-MODELOS = ["media", "naive", "drift", "naive_sazonal", "sarima", "sarimax", "linear", "boosting", "rede"]
-MODELOS_COM_COVARIAVEIS = {"sarimax", "linear", "boosting", "rede"}
+MODELOS = ["media", "naive", "drift", "naive_sazonal", "sarima", "sarimax", "linear", "árvore", "rede"]
+MODELOS_COM_COVARIAVEIS = {"sarimax", "linear", "árvore", "rede"}
+# A classe árvore sai como `boosting` ou `arvore` conforme a família que venceu em cada série: uma linha só.
+ARVORE = {"boosting": "árvore", "arvore": "árvore"}
 COR_SEM, COR_COM = "#a9a8a2", "#2a78d6"
 TEXTO, TEXTO_2, GRADE = "#0b0b0b", "#52514e", "#e4e3df"
 TITULOS = {
@@ -17,6 +19,7 @@ TITULOS = {
 
 def plotar_metrica(metricas: pd.DataFrame, coluna: str) -> None:
     mesma_escala = coluna == "mase"
+    metricas = metricas.replace({"modelo": ARVORE})
     fig, eixos = plt.subplots(1, len(SERIES), figsize=(13, 4.8), sharey=True, sharex=mesma_escala)
     for ax, s in zip(eixos, SERIES):
         sub = metricas[metricas["series"] == s].set_index("modelo").reindex(MODELOS)
