@@ -86,5 +86,23 @@
       "menor_raiz_ar": 2.1328109846880423,
       "menor_raiz_ma": Infinity
     }
+  },
+  "linear": {
+    "store_total": {
+      "candidato": "ols_recursiva",
+      "regressao": "ols",
+      "estrategia": "recursiva"
+    },
+    "FOODS": {
+      "candidato": "ols_recursiva",
+      "regressao": "ols",
+      "estrategia": "recursiva"
+    },
+    "HOBBIES": {
+      "candidato": "ols_direta_media",
+      "regressao": "ols",
+      "estrategia": "direta",
+      "conjunto": "media"
+    }
   }
 }

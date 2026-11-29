@@ -19,6 +19,7 @@ warnings.filterwarnings("ignore")
 # nome -> módulo com selecionar(treino, cov) -> {série: cfg}
 FAMILIAS: dict[str, str] = {
     "sarima": "sarima",  # d por ADF/KPSS, depois AIC com d e D fixos (não usa backtest)
+    "linear": "linear",  # OLS direto x recursivo e conjuntos de colunas; depois Ridge/Lasso
 }
 
 

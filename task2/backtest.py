@@ -2,8 +2,8 @@
 
 Cada família expõe ajustar(cfg, y_hist, cov, serie) -> (yhat, resíduos). O backtest corta o treino em cada
 origem, prevê os H dias seguintes (ainda dentro do treino) e mede o MAE. O vencedor de cada série é o
-candidato com o menor MAE médio nas origens; empate (diferença < 1e-9) fica com o primeiro da grade,
-que é sempre o mais simples.
+primeiro candidato da grade cujo MAE médio nas origens fica a até TOLERANCIA do menor: uma margem
+menor que essa não se separa do ruído entre origens, e cada grade começa pelo candidato mais simples.
 """
 import json
 from typing import Callable
@@ -12,6 +12,8 @@ import numpy as np
 import pandas as pd
 
 from config import H, ORIGENS, SELECAO, TRAIN_END
+
+TOLERANCIA = 0.01  # 1% do menor MAE médio
 
 
 def erro_na_origem(ajustar: Callable, cfg: dict, treino: pd.DataFrame, cov: pd.DataFrame, s: str, origem) -> float:
@@ -43,17 +45,18 @@ def rodar(familia: str, candidatos: dict[str, dict], ajustar: Callable, treino: 
 
 
 def vencedores(tabela: pd.DataFrame, candidatos: dict[str, dict]) -> dict[str, str]:
-    """Menor MAE médio nas origens, por série. Imprime também quantas origens cada um venceu."""
+    """Primeiro da grade a até TOLERANCIA do menor MAE médio, por série. Imprime quantas origens cada um venceu."""
     ordem = {nome: i for i, nome in enumerate(candidatos)}
     escolha = {}
     for s, g in tabela.groupby("series", sort=False):
         media = g.groupby("candidato")["mae"].mean()
-        melhor = media.min()
-        empatados = [c for c in media.index if media[c] - melhor < 1e-9]
-        escolha[s] = min(empatados, key=ordem.get)
+        melhor = media.idxmin()
+        perto = [c for c in media.index if media[c] <= media[melhor] * (1 + TOLERANCIA)]
+        escolha[s] = min(perto, key=ordem.get)
         ganhou = g.loc[g.groupby("origem")["mae"].idxmin(), "candidato"].value_counts()
-        print(f"  {s:12s} vencedor: {escolha[s]}  (MAE médio {melhor:.2f}; "
-              f"venceu {ganhou.get(escolha[s], 0)} de {len(ORIGENS)} origens)")
+        nota = "" if escolha[s] == melhor else f"; menor MAE: {melhor} ({media[melhor]:.2f}), a menos de {TOLERANCIA:.0%}"
+        print(f"  {s:12s} vencedor: {escolha[s]}  (MAE médio {media[escolha[s]]:.2f}; "
+              f"venceu {ganhou.get(escolha[s], 0)} de {len(ORIGENS)} origens{nota})")
     return escolha
 
 
