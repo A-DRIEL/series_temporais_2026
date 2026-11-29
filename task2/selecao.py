@@ -1,0 +1,37 @@
+"""Escolhas por backtest, só com o treino: grava selecao/<familia>.csv e selecao/escolhas.json.
+
+Demora bem mais que o main.py, por isso fica separado. O main.py só lê selecao/escolhas.json.
+    python selecao.py                    # todas as famílias
+    python selecao.py --familias linear  # só uma
+"""
+import argparse
+import warnings
+
+import matplotlib
+
+matplotlib.use("Agg")
+
+from backtest import gravar_escolha
+from carregar import carregar, carregar_covariaveis
+
+warnings.filterwarnings("ignore")
+
+# nome -> módulo com selecionar(treino, cov) -> {série: cfg}
+FAMILIAS: dict[str, str] = {}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--familias", nargs="+", choices=list(FAMILIAS), default=list(FAMILIAS))
+    args = parser.parse_args()
+
+    treino, _ = carregar()  # a validação não é usada em nenhuma escolha
+    cov = carregar_covariaveis()
+    for familia in args.familias:
+        modulo = __import__(FAMILIAS[familia])
+        print(f"\n===== {familia}")
+        gravar_escolha(familia, modulo.selecionar(treino, cov))
+
+
+if __name__ == "__main__":
+    main()
