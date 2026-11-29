@@ -1,5 +1,9 @@
-pandas
-numpy
-matplotlib
-statsmodels
-scikit-learn
+# Versões com que previsoes_validacao.csv e metricas.csv foram gerados (Python 3.13).
+# O boosting muda alguns pontos de MAE entre versões do scikit-learn, por isso as versões ficam fixas.
+pandas==2.2.3
+numpy==2.5.3
+matplotlib==3.9.2
+scipy==1.18.1
+statsmodels==0.15.0
+scikit-learn==1.6.1
+torch==2.14.0

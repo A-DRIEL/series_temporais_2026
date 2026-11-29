@@ -21,6 +21,7 @@ FAMILIAS: dict[str, str] = {
     "sarima": "sarima",  # d por ADF/KPSS, depois AIC com d e D fixos (não usa backtest)
     "linear": "linear",  # OLS direto x recursivo e conjuntos de colunas; depois Ridge/Lasso
     "arvore": "boosting",  # HistGradientBoosting x floresta, grade de árvores, profundidade e folha
+    "rede": "rede",  # MLPs e redes sequenciais (GRU/LSTM) na mesma grade
 }
 
 

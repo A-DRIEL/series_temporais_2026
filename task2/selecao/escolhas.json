@@ -127,5 +127,26 @@
       "profundidade": 3,
       "min_folha": 20
     }
+  },
+  "rede": {
+    "store_total": {
+      "candidato": "mlp_32x16_a0.01",
+      "tipo": "mlp",
+      "camadas": [
+        32,
+        16
+      ],
+      "alpha": 0.01
+    },
+    "FOODS": {
+      "candidato": "gru_32",
+      "tipo": "gru",
+      "oculto": 32
+    },
+    "HOBBIES": {
+      "candidato": "gru_32",
+      "tipo": "gru",
+      "oculto": 32
+    }
   }
 }

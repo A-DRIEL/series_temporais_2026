@@ -34,6 +34,7 @@ Todas as figuras ficam em `figuras/`, numa subpasta por etapa. As figuras dos mo
 | `linear/` | previsão (`linear_previsao_*.png`) e resíduos no treino (`linear_residuos_*.png`) |
 | `arvore/` | previsão (`arvore_previsao_*.png`) e resíduos no treino (`arvore_residuos_*.png`) da classe árvore (`boosting` ou `arvore` no CSV) |
 | `rede/` | previsão (`rede_previsao_*.png`) e resíduos no treino (`rede_residuos_*.png`) |
+| `sarimax/` | previsão (`sarimax_previsao_*.png`) e resíduos no treino (`sarimax_residuos_*.png`) |
 | `metricas/` | MAE, RMSE e MASE de todos os modelos na validação, um painel por série (`metricas_mae.png`, `metricas_rmse.png`, `metricas_mase.png`) |
 
 Um modelo novo salva as figuras na própria subpasta, com `pasta_figuras("<modelo>")` (definida em `config.py`), que cria a pasta se ela ainda não existir.
@@ -267,33 +268,34 @@ A família pode mudar de série para série. No CSV, a classe sai como `boosting
 
 ## `rede`
 
-O código está em `rede.py`. Usamos uma rede neural *Perceptron Multicamadas* (`sklearn.neural_network.MLPRegressor`), ajustada separadamente para cada série sobre a mesma matriz de features de `features.py` (estratégia direta, onde tanto o alvo quanto os lags e o preço já estão padronizados com média e desvio exclusivos do treino).
+O código está em `rede.py`. A grade tem duas arquiteturas de natureza diferente, e o hiperparâmetro varia dentro de cada uma. Cada configuração é a média de $3$ sementes (`SEMENTES = [0, 1, 2]`).
 
-### Decisões e hiperparâmetros
+- **MLP** (`MLPRegressor`, ReLU, sem `early_stopping`), sobre a matriz direta de `features.py`. Camadas ocultas $\in \{(32, 16),\ (64),\ (64, 32)\}$ e penalização L2 $\alpha \in \{10^{-3},\ 10^{-2}\}$.
+- **Sequencial** (PyTorch), na variante **GRU** com $16$ ou $32$ unidades ou **LSTM** com $32$:
+  - **Entrada:** a rede lê os últimos $28$ dias. A cada dia entram a série padronizada (Natal interpolado), o SNAP e o dia da semana (seno e cosseno).
+  - **Saída:** o estado final é concatenado ao calendário conhecido dos $28$ dias seguintes (SNAP, evento, Natal) e passa por uma camada densa que prevê os $28$ dias de uma vez (direta, multi-saída).
+  - **Treino:** uma amostra por origem do histórico cujo alvo inteiro ainda está antes da origem do backtest. Usamos Adam ($\text{lr} = 10^{-3}$, `weight_decay` $= 10^{-4}$), $30$ épocas e lotes de $128$. O tamanho da janela, as épocas e o lote foram fixados pelo custo de computação (o backtest da rede leva $\sim 21$ min), não pela validação.
 
-- **Arquitetura e regularização fixadas a priori:** duas camadas ocultas com `hidden_layer_sizes = (32, 16)`, função de ativação `relu`, penalização L2 `alpha = 1e-2`, `max_iter = 500` e `early_stopping = False`. Como a matriz de entrada tem $26$ colunas, a arquitetura em funil $(26 \to 32 \to 16 \to 1)$ tem capacidade moderada e usa regularização L2 para conter pesos grandes sem consultar a validação.
-- **Média de $5$ sementes (`SEMENTES = [0, 1, 2, 3, 4]`):** como o treinamento da MLP depende da inicialização aleatória dos pesos e da otimização estocástica (Adam), treinamos $5$ redes independentes com sementes fixadas a priori e tomamos a média das previsões no treino e na validação, reduzindo a variância do preditor.
-- **Ajuste e resíduos no treino (`figuras/rede/rede_residuos_*.png`):** o $R^2$ no treino é $0{,}950$ em `store_total` (desvio dos resíduos de $219{,}5$), $0{,}939$ em `FOODS` (desvio de $172{,}4$) e $0{,}858$ em `HOBBIES` (desvio de $46{,}1$). Assim como no linear e no boosting, o Ljung-Box rejeita ruído branco nas defasagens $14$ e $28$ ($p < 10^{-6}$ nas três séries) por conta da autocorrelação de curto prazo no lag $1$ ($\sim 0{,}31$ em `store_total`, $\sim 0{,}37$ em `FOODS` e $\sim 0{,}10$ em `HOBBIES`), inerente ao horizonte direto de $28$ dias sem lags curtos.
+MAE médio nas $7$ origens (tabela completa em `selecao/rede.csv`):
 
-### Resultados na validação
+| Candidato | store_total | FOODS | HOBBIES |
+|---|---:|---:|---:|
+| MLP (32, 16), $\alpha = 10^{-3}$ | $311{,}4$ | $261{,}5$ | $69{,}7$ |
+| MLP (32, 16), $\alpha = 10^{-2}$ | $\mathbf{302{,}7}$ | $268{,}2$ | $71{,}2$ |
+| MLP (64), $\alpha = 10^{-3}$ | $305{,}5$ | $259{,}7$ | $69{,}9$ |
+| MLP (64), $\alpha = 10^{-2}$ | $302{,}6$ | $262{,}3$ | $70{,}1$ |
+| MLP (64, 32), $\alpha = 10^{-3}$ | $317{,}9$ | $273{,}0$ | $76{,}3$ |
+| MLP (64, 32), $\alpha = 10^{-2}$ | $315{,}7$ | $282{,}4$ | $75{,}3$ |
+| GRU 16 | $338{,}0$ | $256{,}2$ | $64{,}7$ |
+| GRU 32 | $315{,}4$ | $\mathbf{241{,}3}$ | $\mathbf{63{,}4}$ |
+| LSTM 32 | $310{,}1$ | $241{,}8$ | $64{,}3$ |
 
-As figuras `figuras/rede/rede_previsao_*.png` mostram a previsão da MLP ao lado do realizado.
-
-| Série | Métrica | rede | naive sazonal | SARIMA | linear | boosting | vs. naive sazonal | vs. SARIMA |
-|---|---|---:|---:|---:|---:|---:|---:|---:|
-| store_total | MAE | 240,7 | 459,2 | 316,6 | 200,3 | **195,5** | −47,6% | −24,0% |
-| store_total | RMSE | 297,9 | 655,5 | 396,5 | **241,3** | 258,3 | −54,6% | −24,9% |
-| store_total | MASE | 0,553 | 1,056 | 0,728 | 0,460 | **0,449** | −47,6% | −24,0% |
-| FOODS | MAE | 172,4 | 343,9 | 223,1 | **122,0** | 175,6 | −49,9% | −22,7% |
-| FOODS | RMSE | 216,1 | 420,1 | 269,5 | **149,2** | 209,9 | −48,6% | −19,8% |
-| FOODS | MASE | 0,504 | 1,005 | 0,652 | **0,357** | 0,513 | −49,9% | −22,7% |
-| HOBBIES | MAE | 88,5 | 102,3 | **74,0** | 75,6 | 86,9 | −13,5% | **+19,6%** |
-| HOBBIES | RMSE | 102,7 | 146,7 | 95,4 | **89,1** | 105,4 | −30,0% | **+7,7%** |
-| HOBBIES | MASE | 0,969 | 1,120 | **0,810** | 0,827 | 0,951 | −13,5% | **+19,6%** |
-
-- **Contra o naive sazonal.** A `rede` **não perde** em nenhuma série nem métrica (reduz o MAE em $47{,}6\%$ em `store_total`, $49{,}9\%$ em `FOODS` e $13{,}5\%$ em `HOBBIES`).
-- **Contra o SARIMA, em `store_total` e `FOODS`.** A `rede` supera o SARIMA com folga nas duas séries (−24,0% e −22,7% no MAE; −24,9% e −19,8% no RMSE), beneficiando-se das covariáveis de calendário e SNAP que o SARIMA univariado não possui. Em `FOODS`, a `rede` também supera ligeiramente o `boosting` no MAE ($172{,}4$ vs. $175{,}6$) e no MASE ($0{,}504$ vs. $0{,}513$), ficando atrás apenas do `linear`.
-- **O que muda em `HOBBIES` em relação a `FOODS`.** Em `HOBBIES` (ajustada separadamente com `preco_HOBBIES`), a `rede` supera o naive sazonal nas três métricas, tem RMSE ligeiramente menor que o `boosting` ($102{,}7$ vs. $105{,}4$), mas **perde para o SARIMA** (+19,6% no MAE e +7,7% no RMSE) e para o `linear`. Pelo mesmo motivo observado no `boosting`, a série de `HOBBIES` é mais ruidosa, sofreu quebra estrutural em 2013 e quase não responde a SNAP/eventos; modelos não lineares com maior número de parâmetros ($R^2 = 0{,}858$ no treino) acabam sobreajustando variações idiossincráticas do treino.
+- **A série fica com a arquitetura que venceu as origens dela.**
+  - **store_total:** MLP (32, 16) com $\alpha = 10^{-2}$. A MLP (64) com o mesmo $\alpha$ tem MAE $0{,}1\%$ menor, mas fica dentro da margem e vem depois na grade.
+  - **FOODS e HOBBIES:** a sequencial **GRU 32** vence com folga, $7{,}1\%$ e $9{,}0\%$ abaixo da melhor MLP. A LSTM 32 fica a menos de $1\%$ da GRU 32 nas duas séries, mas vem depois na grade.
+- **O que muda em HOBBIES em relação a FOODS.** As duas ficam com a mesma arquitetura, mas cada uma tem ajuste e backtest próprios. Em HOBBIES as MLPs maiores (64, 32) pioram bastante ($\sim 76$ contra $\sim 70$), sinal de que a série ruidosa não sustenta muitos parâmetros sobre a matriz de $31$ colunas. A GRU, com poucas entradas por passo, generaliza melhor.
+- **Resíduos no treino** (`figuras/rede/rede_residuos_*.png`). Para a GRU, o resíduo é o erro do primeiro dia previsto a partir de cada origem do treino. O Ljung-Box rejeita ruído branco nas três séries ($p < 10^{-4}$).
+- **Validação** (só publica): MAE $246{,}7$ em store_total, $178{,}1$ em FOODS e $71{,}6$ em HOBBIES. A rede não perde para o naive sazonal em nenhuma série nem métrica. Em HOBBIES, a GRU 32 tem o menor MAE e MASE de todos os modelos.
 
 ## Resumo comparativo da Task 2
 

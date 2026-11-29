@@ -6,6 +6,7 @@ primeiro candidato da grade cujo MAE médio nas origens fica a até TOLERANCIA d
 menor que essa não se separa do ruído entre origens, e cada grade começa pelo candidato mais simples.
 """
 import json
+import time
 from typing import Callable
 
 import numpy as np
@@ -31,13 +32,17 @@ def rodar(familia: str, candidatos: dict[str, dict], ajustar: Callable, treino: 
           cov: pd.DataFrame, series: list[str]) -> pd.DataFrame:
     """MAE de cada candidato em cada origem, por série (formato longo), e grava selecao/<familia>.csv."""
     linhas = []
+    total, feitos, inicio = len(series) * len(candidatos), 0, time.time()
     for s in series:
         for nome, cfg in candidatos.items():
+            t0 = time.time()
             for origem in ORIGENS:
                 mae = erro_na_origem(ajustar, cfg, treino, cov, s, origem)
                 linhas.append({"series": s, "candidato": nome, "origem": origem.date(), "mae": mae})
             media = np.mean([l["mae"] for l in linhas if l["series"] == s and l["candidato"] == nome])
-            print(f"[{familia}] {s:12s} {nome:40s} MAE médio={media:8.2f}")
+            feitos += 1
+            print(f"[{familia} {feitos}/{total}] {s:12s} {nome:40s} MAE médio={media:8.2f}  "
+                  f"({time.time() - t0:.0f}s; {(time.time() - inicio) / 60:.1f} min no total)", flush=True)
     tabela = pd.DataFrame(linhas)
     SELECAO.mkdir(exist_ok=True)
     tabela.to_csv(SELECAO / f"{familia}.csv", index=False, float_format="%.4f")
