@@ -146,37 +146,37 @@ As figuras `figuras/sarima/sarima_previsao_*.png` mostram a previsão dos $28$ d
 
 ## Comparação do modelo complexo com os quatro baselines
 
-O modelo mais complexo, o **SARIMA**, foi comparado com os quatro baselines (média, naive, naive sazonal com m = 7 e drift) no mesmo split, no horizonte de validação de 28 dias (2016-03-28 a 2016-04-24). As métricas estão em `metricas.csv`.
+O modelo mais complexo, o **SARIMA**, foi comparado com os quatro baselines (média, naive, naive sazonal com m = 7 e drift) no mesmo split, no horizonte de validação de 28 dias (2016-03-28 a 2016-04-24). As métricas estão em `metricas.csv`. Os números abaixo já usam as ordens escolhidas pela regra de diferenciação da seção anterior.
 
 ### Redução do erro do SARIMA frente a cada baseline
 
 | Série | Métrica | vs. média | vs. naive | vs. naive sazonal | vs. drift |
 |---|---|---:|---:|---:|---:|
-| store_total | MAE | −61,1% | −63,3% | −31,1% | −63,3% |
-| store_total | RMSE | −64,3% | −59,0% | −39,5% | −59,0% |
-| FOODS | MAE | −57,7% | −66,4% | −35,1% | −66,4% |
-| FOODS | RMSE | −59,9% | −62,7% | −35,9% | −62,7% |
-| HOBBIES | MAE | −33,3% | −56,2% | −27,6% | −56,6% |
-| HOBBIES | RMSE | −32,5% | −53,4% | −35,0% | −53,7% |
+| store_total | MAE | −61,4% | −63,5% | −31,5% | −63,6% |
+| store_total | RMSE | −63,9% | −58,6% | −38,9% | −58,6% |
+| FOODS | MAE | −58,2% | −66,9% | −36,0% | −66,9% |
+| FOODS | RMSE | −60,1% | −62,9% | −36,2% | −62,9% |
+| HOBBIES | MAE | −30,1% | −54,1% | −24,1% | −54,4% |
+| HOBBIES | RMSE | −34,6% | −54,9% | −37,0% | −55,1% |
 
 ### Resultado geral
 
-O SARIMA obteve o menor MAE, RMSE e MASE nas três séries. Ele não perdeu para nenhum baseline, incluindo a média e o naive sazonal, que são os mais relevantes por serem os mais competitivos neste problema.
+O SARIMA obteve o menor MAE, RMSE e MASE entre os modelos da Task 1 nas três séries. Ele não perdeu para nenhum baseline, incluindo a média e o naive sazonal, que são os mais competitivos neste problema.
 
 ### Contra o naive sazonal
 
-O naive sazonal é o melhor baseline em `store_total` e `FOODS`, e o SARIMA o supera com folga: o MAE cai 31,1% em `store_total` e 35,1% em `FOODS`. Em `HOBBIES` a vantagem é menor (−27,6% no MAE).
+O naive sazonal é o melhor baseline em `store_total` e `FOODS`, e o SARIMA o supera com folga: o MAE cai 31,5% em `store_total` e 36,0% em `FOODS`. Em `HOBBIES` a vantagem é menor (−24,1% no MAE).
 
-O MASE do naive sazonal fica em torno de 1 (1,06 / 1,01 / 1,12), ou seja, na validação ele erra aproximadamente o mesmo que errou in-sample, que é o esperado para a escala usada. O SARIMA fica abaixo de 1 nas três séries (0,73 / 0,65 / 0,81), isto é, erra menos do que o naive sazonal errou no treino.
+O MASE do naive sazonal fica em torno de 1 (1,06 / 1,01 / 1,12), ou seja, na validação ele erra aproximadamente o mesmo que errou in-sample, que é o esperado para a escala usada. O SARIMA fica abaixo de 1 nas três séries (0,72 / 0,64 / 0,85), isto é, erra menos do que o naive sazonal errou no treino.
 
 ### Contra média, naive e drift
 
 Esses três são claramente piores. O naive e o drift têm desempenho bem semelhante (MASE ≈ 1,85–1,98), porque a inclinação do drift estimada no treino é muito pequena e a previsão praticamente repete o último valor, sem capturar o padrão semanal. A média também ignora a sazonalidade e erra mais que o naive sazonal em `store_total` e `FOODS`.
 
-### Outras observações:
+### Outras observações
 
-1. **HOBBIES é o caso mais apertado.** Nessa série o ganho do SARIMA é o menor e, no RMSE, a *média* (141,3) supera o naive sazonal (146,7), embora o naive sazonal ganhe da média no MAE (102,3 vs. 111,0). Isso sugere que a série é ruidosa, com erros grandes pontuais que o naive sazonal replica ao copiar a semana anterior, e que o sinal sazonal semanal é mais fraco aqui do que nas outras séries.
-2. **Complexidade.** O SARIMA exige identificação de ordem e ajuste, enquanto o naive sazonal não tem parâmetros. Em `HOBBIES` o ganho absoluto é pequeno (≈ 28 unidades de MAE), e o custo de complexidade pode pesar mais.
+1. **HOBBIES é o caso mais apertado.** Nessa série o ganho do SARIMA é o menor e, no RMSE, a *média* (141,3) supera o naive sazonal (146,7), embora o naive sazonal ganhe da média no MAE (102,3 vs. 111,0). A série é ruidosa, com erros grandes pontuais que o naive sazonal replica ao copiar a semana anterior, e o sinal sazonal semanal é mais fraco que nas outras.
+2. **Complexidade.** O SARIMA exige identificação de ordem e ajuste, enquanto o naive sazonal não tem parâmetros. Em `HOBBIES` o ganho absoluto é de ≈ 25 unidades de MAE.
 
 ### Conclusão
 
@@ -297,13 +297,46 @@ MAE médio nas $7$ origens (tabela completa em `selecao/rede.csv`):
 - **Resíduos no treino** (`figuras/rede/rede_residuos_*.png`). Para a GRU, o resíduo é o erro do primeiro dia previsto a partir de cada origem do treino. O Ljung-Box rejeita ruído branco nas três séries ($p < 10^{-4}$).
 - **Validação** (só publica): MAE $246{,}7$ em store_total, $178{,}1$ em FOODS e $71{,}6$ em HOBBIES. A rede não perde para o naive sazonal em nenhuma série nem métrica. Em HOBBIES, a GRU 32 tem o menor MAE e MASE de todos os modelos.
 
+## SARIMAX: covariáveis junto do erro do SARIMA
+
+O código está em `sarimax.py`. Os resíduos do SARIMA ainda têm dependência (Ljung-Box $p < 0{,}001$), concentrada no ciclo mensal das defasagens $29\text{–}32$. Por isso ajustamos uma regressão com erro SARIMA:
+
+- **Erro:** mesma ordem escolhida para o SARIMA em cada série, lida de `selecao/escolhas.json`.
+- **Regressores**, todos conhecidos na origem: `snap_CA`, as dummies de tipo de evento e a de Thanksgiving.
+
+A ordem do erro não é reescolhida, e os regressores foram fixados antes de olhar a validação. O efeito do SNAP é de $+379$ unidades/dia em store_total, $+325$ em FOODS e só $+20$ em HOBBIES, o que bate com o diagnóstico: o SNAP pesa em alimentos, e HOBBIES não tem ciclo mensal. O Ljung-Box dos resíduos ainda rejeita ruído branco ($p < 10^{-6}$), mas o desvio dos resíduos cai em relação ao SARIMA ($390 \to 354$ em store_total, $293 \to 268$ em FOODS e $85 \to 84$ em HOBBIES). As figuras estão em `figuras/sarimax/`.
+
 ## Resumo comparativo da Task 2
 
-| Série | Melhor MAE / MASE | Melhor RMSE | Perdeu para o `naive_sazonal`? | Perdeu para o `SARIMA`? |
-|---|---|---|---|---|
-| `store_total` | `boosting` ($195{,}5$ / $0{,}449$) | `linear` ($241{,}3$) | Nenhum modelo | Nenhum modelo |
-| `FOODS` | `linear` ($122{,}0$ / $0{,}357$) | `linear` ($149{,}2$) | Nenhum modelo | Nenhum modelo |
-| `HOBBIES` | `sarima` ($74{,}0$ / $0{,}810$) | `linear` ($89{,}1$) | Nenhum modelo | `linear` (só MAE/MASE, +2,1%), `boosting` e `rede` |
+As escolhas dentro de cada classe saíram do backtest; a tabela abaixo é **a validação, que só publica**. MAE / RMSE na validação, com o melhor de cada série em negrito:
 
-1. **Importância das features exógenas e de calendário:** em `store_total` e `FOODS`, todas as três classes da Task 2 (`linear`, `boosting` e `rede`) superam com grande margem tanto o `naive_sazonal` quanto o `SARIMA`. O ganho vem sobretudo da inclusão de `snap_CA`, dummies de mês/eventos e múltiplos lags sazonais ($\ge 28$), que capturam o ciclo mensal de compras que sobrava nos resíduos do SARIMA.
-2. **Parcimônia vs. complexidade (linear vs. não lineares):** com features bem construídas a partir do diagnóstico da Task 1, o modelo `linear` (OLS) teve o melhor desempenho global em `FOODS` e o menor RMSE em todas as três séries. Os modelos não lineares (`boosting` e `rede`) tiveram $R^2$ de treino muito superior ($\sim 0{,}94\text{–}0{,}95$ vs. $0{,}82\text{–}0{,}86$), trouxeram ganho em MAE/MASE no agregado da loja (`store_total` com `boosting`), mas sofreram maior variância fora da amostra nas séries mais ruidosas (`HOBBIES`).
+| Modelo | store_total | FOODS | HOBBIES |
+|---|---|---|---|
+| naive sazonal | $459{,}2$ / $655{,}5$ | $343{,}9$ / $420{,}1$ | $102{,}3$ / $146{,}7$ |
+| SARIMA | $314{,}6$ / $400{,}2$ | $220{,}0$ / $268{,}2$ | $77{,}6$ / $92{,}4$ |
+| SARIMAX | $202{,}5$ / $260{,}6$ | $\mathbf{138{,}8}$ / $\mathbf{171{,}3}$ | $78{,}1$ / $89{,}9$ |
+| `linear` | $\mathbf{193{,}5}$ / $\mathbf{245{,}3}$ | $148{,}9$ / $180{,}3$ | $75{,}5$ / $\mathbf{89{,}3}$ |
+| `boosting` | $194{,}4$ / $260{,}2$ | $180{,}3$ / $223{,}4$ | $78{,}6$ / $93{,}5$ |
+| `rede` | $246{,}7$ / $308{,}8$ | $178{,}1$ / $226{,}7$ | $\mathbf{71{,}6}$ / $93{,}3$ |
+
+O MASE segue o MAE (mesma escala por série): o melhor é $0{,}445$ (`linear`) em store_total, $0{,}406$ (SARIMAX) em FOODS e $0{,}784$ (`rede`) em HOBBIES. Os três gráficos estão em `figuras/metricas/`.
+
+- **Contra o naive sazonal.** Nenhuma classe perde em nenhuma série nem métrica. As reduções de MAE vão de $46\%$ a $58\%$ em store_total, de $48\%$ a $60\%$ em FOODS e de $23\%$ a $30\%$ em HOBBIES.
+- **Contra o SARIMA.**
+  - **store_total e FOODS:** as três classes ganham com folga, de $-15\%$ a $-39\%$ no MAE e no RMSE.
+  - **HOBBIES:** a margem é pequena e há derrotas, que declaramos:
+    - o `boosting` perde no MAE e no RMSE ($+1{,}2\%$ nos dois);
+    - a `rede` perde no RMSE ($+1{,}0\%$), embora tenha o menor MAE de todos ($-7{,}8\%$);
+    - o SARIMAX perde no MAE ($+0{,}6\%$);
+    - o `linear` ganha nas duas ($-2{,}7\%$ e $-3{,}3\%$).
+- **O que muda em HOBBIES em relação a FOODS.** Cada série tem ajuste e backtest próprios, e as escolhas mudaram:
+  - **linear:** direta, contra recursiva em FOODS;
+  - **árvore:** rasa, com profundidade 3;
+  - **rede:** a mesma GRU 32 de FOODS.
+
+  Em HOBBIES não há ciclo mensal (o SNAP vale $+20$ contra $+325$ em FOODS), e o sinal é fraco, então as covariáveis ajudam pouco e todos os modelos ficam perto do SARIMA.
+- **Validação contra backtest.** A validação às vezes discorda do backtest, e isso é esperado. Dois exemplos:
+  - em FOODS, o OLS recursivo venceu as $7$ origens do treino, mas na validação erra mais ($148{,}9$) que o OLS direto da Task 2 original ($122{,}0$);
+  - em store_total, a rede escolhida (MLP) erra mais que o boosting.
+
+  Não trocamos nada por isso. O checklist e o enunciado pedem que a validação publique e não escolha, e uma janela só (que começa no domingo de Páscoa) não separa uma margem desse tamanho do ruído.
