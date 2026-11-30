@@ -1,0 +1,152 @@
+{
+  "sarima": {
+    "store_total": {
+      "ordem": [
+        1,
+        0,
+        2
+      ],
+      "sazonal": [
+        0,
+        1,
+        1
+      ],
+      "aic": 27758.309937539783,
+      "testes_d": [
+        {
+          "d": 0,
+          "adf_p": 3.448735425391919e-30,
+          "kpss_p": 0.1,
+          "estacionaria": true
+        }
+      ],
+      "coeficientes": {
+        "ar.L1": 0.8013387380135168,
+        "ma.L1": -0.3882937851015631,
+        "ma.L2": -0.11481265756744623,
+        "ma.S.L7": -0.8697806280909843
+      },
+      "menor_raiz_ar": 1.2479117164346198,
+      "menor_raiz_ma": 1.7103763596435293
+    },
+    "FOODS": {
+      "ordem": [
+        1,
+        0,
+        2
+      ],
+      "sazonal": [
+        0,
+        1,
+        1
+      ],
+      "aic": 26673.97434896502,
+      "testes_d": [
+        {
+          "d": 0,
+          "adf_p": 7.803185231797344e-28,
+          "kpss_p": 0.1,
+          "estacionaria": true
+        }
+      ],
+      "coeficientes": {
+        "ar.L1": 0.7952914631668581,
+        "ma.L1": -0.3031982005698708,
+        "ma.L2": -0.10242746886695452,
+        "ma.S.L7": -0.8747535122480321
+      },
+      "menor_raiz_ar": 1.2574006465730068,
+      "menor_raiz_ma": 1.9773338248989867
+    },
+    "HOBBIES": {
+      "ordem": [
+        2,
+        0,
+        0
+      ],
+      "sazonal": [
+        0,
+        1,
+        1
+      ],
+      "aic": 22041.90395488486,
+      "testes_d": [
+        {
+          "d": 0,
+          "adf_p": 5.708835107574763e-27,
+          "kpss_p": 0.1,
+          "estacionaria": true
+        }
+      ],
+      "coeficientes": {
+        "ar.L1": 0.2303016627185913,
+        "ar.L2": 0.11185385905067922,
+        "ma.S.L7": -0.9016764890486869
+      },
+      "menor_raiz_ar": 2.1328109846880423,
+      "menor_raiz_ma": Infinity
+    }
+  },
+  "linear": {
+    "store_total": {
+      "candidato": "ols_recursiva",
+      "regressao": "ols",
+      "estrategia": "recursiva"
+    },
+    "FOODS": {
+      "candidato": "ols_recursiva",
+      "regressao": "ols",
+      "estrategia": "recursiva"
+    },
+    "HOBBIES": {
+      "candidato": "ols_direta_media",
+      "regressao": "ols",
+      "estrategia": "direta",
+      "conjunto": "media"
+    }
+  },
+  "arvore": {
+    "store_total": {
+      "candidato": "boosting_n100_prof6_folha20",
+      "familia": "boosting",
+      "n_arvores": 100,
+      "profundidade": 6,
+      "min_folha": 20
+    },
+    "FOODS": {
+      "candidato": "boosting_n100_profNone_folha20",
+      "familia": "boosting",
+      "n_arvores": 100,
+      "profundidade": null,
+      "min_folha": 20
+    },
+    "HOBBIES": {
+      "candidato": "boosting_n100_prof3_folha20",
+      "familia": "boosting",
+      "n_arvores": 100,
+      "profundidade": 3,
+      "min_folha": 20
+    }
+  },
+  "rede": {
+    "store_total": {
+      "candidato": "mlp_32x16_a0.01",
+      "tipo": "mlp",
+      "camadas": [
+        32,
+        16
+      ],
+      "alpha": 0.01
+    },
+    "FOODS": {
+      "candidato": "gru_32",
+      "tipo": "gru",
+      "oculto": 32
+    },
+    "HOBBIES": {
+      "candidato": "gru_32",
+      "tipo": "gru",
+      "oculto": 32
+    }
+  }
+}

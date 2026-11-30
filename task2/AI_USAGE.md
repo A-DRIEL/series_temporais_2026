@@ -54,5 +54,20 @@ O grupo revisou, executou e entendeu todo o código e o texto entregues, e respo
 - **Linhas da Task 1 reescritas.** Para testar a reprodutibilidade, a IA rodou o `main.py`, que reajustava o SARIMA e sobrescreveu o `previsoes_validacao.csv`, o `metricas.csv` e as figuras entregues; o refit mudava o `yhat` do SARIMA na terceira casa decimal. Restauramos os arquivos pelo git e mudamos o `main.py` para reaproveitar as linhas entregues da Task 1. O refit ficou atrás de `--refazer-task1`.
 - **Perda de precisão ao reler o CSV.** A primeira versão de `carregar_task1()` lia o CSV com o parser de float padrão do pandas, que perde o último dígito. Rodar o `main.py` reescrevia 66 linhas da Task 1. O `git diff` mostrou o problema e a correção foi `float_precision="round_trip"`.
 
+## Ajustes do checklist da A2
+
+### Onde ajudou
+- **Backtest (`backtest.py`, `selecao.py`):** 7 origens dentro do treino, a regra da margem de 1% e a separação entre `selecao.py` (escolhas, lento) e `main.py` (só lê `selecao/escolhas.json`).
+- **SARIMA (`sarima.py`):** `d` sequencial por ADF e KPSS depois da diferença sazonal, grade automática por AIC só com `d` e `D` fixos, coeficientes e raízes declarados.
+- **Linear, árvore e rede:** OLS direto contra recursivo e Ridge/Lasso com `StandardScaler`; grade de boosting e floresta; grade de MLPs e de redes sequenciais (GRU/LSTM em PyTorch).
+
+### Prompts representativos
+1. "Não podemos escolher o modelo por aic/bic alterando a diferenciação. Escolher sarima: dado uma diferenciação, verificar se precisamos de uma outra diferenciação parcial (d). d=0, d=1, ..... até der certo. Como você sugere que alteremos isso?"
+2. Anexamos o checklist da A2 e pedimos: "Use também com base essas sugestões." A IA cruzou cada item com o código, propôs uma branch por ajuste e perguntou a ordem e o escopo.
+
+### Erros da IA que o grupo corrigiu
+- **Raízes do MA com a parte sazonal.** Para descartar modelos com raízes AR e MA que se cancelam, a IA usou `res.maroots` do statsmodels. Ele devolve as raízes do polinômio MA completo, já multiplicado pelo sazonal, que fica perto de 1 sempre que $\Theta$ é grande. O teste do MA era sempre verdadeiro. Conferimos com um polinômio calculado à mão e passamos a montar só a parte não sazonal a partir de φ e θ.
+- **Regra fraca demais.** A primeira regra só descartava AR e MA que quase se cancelavam (as duas raízes < 1,05). Em HOBBIES passou um `(2,0,1)` com raiz AR de 1,010, o mesmo `d = 1` disfarçado. Trocamos por uma regra direta: raiz AR < 1,05 fica fora. A mudança foi feita olhando só o treino.
+
 ## Responsabilidade
-O grupo revisou, executou e entendeu todo o código e o texto da Task 2 e responde integralmente pelo que entregou. As features foram fixadas antes de olharmos o erro da validação, e o OLS não tem hiperparâmetro a escolher.
+O grupo revisou, executou e entendeu todo o código e o texto da Task 2 e responde integralmente pelo que entregou. Toda escolha (ordem do SARIMA, colunas, estratégia, família e hiperparâmetros) foi feita só com o treino, e a validação apenas publica o resultado.

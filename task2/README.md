@@ -7,13 +7,37 @@ python -m pip install -r requirements.txt
 python main.py
 ```
 
-O `main.py` reaproveita as linhas da Task 1 (média, naive, naive sazonal, drift e SARIMA) exatamente como foram entregues em `previsoes_validacao.csv`, ajusta os modelos da Task 2 e regrava `previsoes_validacao.csv` e `metricas.csv`. Para refazer também o diagnóstico, os baselines e o SARIMA a partir de `dados/`, use `python main.py --refazer-task1`. O refit do SARIMA pode mudar o `yhat` na terceira casa decimal, conforme a versão do statsmodels.
+O `main.py` ajusta todos os modelos só com o treino e regrava `previsoes_validacao.csv`, `metricas.csv` e as figuras. Com `--diagnostico`, refaz também as figuras de diagnóstico.
+
+As escolhas (ordem do SARIMA e hiperparâmetros das classes da Task 2) ficam gravadas em `selecao/escolhas.json` e saem de `selecao.py`. Esse script usa só o treino e não lê a validação. Ele demora mais, por isso fica separado; para refazer as escolhas:
+
+```shell
+python selecao.py                    # todas as famílias
+python selecao.py --familias sarima  # uma só
+```
 
 Check público da Task 2 (padrão `--ate rede`; aceita `--ate linear` ou `--ate arvore`):
 
 ```shell
 python checks/check_task2.py --submission .
 ```
+
+## Figuras
+
+Todas as figuras ficam em `figuras/`, numa subpasta por etapa. As figuras dos modelos seguem o padrão `<modelo>_<tipo>_<série>.png`, por exemplo `linear_previsao_FOODS.png`.
+
+| Pasta | Conteúdo |
+|---|---|
+| `diagnostico/` | série no tempo com ACF/PACF (`diagnostico_*.png`) e ACF/PACF depois da diferença sazonal (`acf_pacf_dif7_*.png`) |
+| `baselines/` | previsões dos quatro baselines (`baselines_previsao_*.png`) |
+| `sarima/` | previsão (`sarima_previsao_*.png`) e resíduos no treino (`sarima_residuos_*.png`) |
+| `linear/` | previsão (`linear_previsao_*.png`) e resíduos no treino (`linear_residuos_*.png`) |
+| `arvore/` | previsão (`arvore_previsao_*.png`) e resíduos no treino (`arvore_residuos_*.png`) da classe árvore (`boosting` ou `arvore` no CSV) |
+| `rede/` | previsão (`rede_previsao_*.png`) e resíduos no treino (`rede_residuos_*.png`) |
+| `sarimax/` | previsão (`sarimax_previsao_*.png`) e resíduos no treino (`sarimax_residuos_*.png`) |
+| `metricas/` | MAE, RMSE e MASE de todos os modelos na validação, um painel por série (`metricas_mae.png`, `metricas_rmse.png`, `metricas_mase.png`) |
+
+Um modelo novo salva as figuras na própria subpasta, com `pasta_figuras("<modelo>")` (definida em `config.py`), que cria a pasta se ela ainda não existir.
 
 # Task 1
 
@@ -57,7 +81,7 @@ Ao executar `python main.py`, o projeto também grava `metricas.csv` com MAE, RM
 
 As quatro baselines exigidas (média, naive, naive sazonal e drift) foram calculadas para o horizonte de validação (28 dias) e estão consolidadas no arquivo `previsoes_validacao.csv`. 
 
-Analisando o comportamento das previsões geradas (`figuras/baselines_previsao_*.png`), os principais resultados observados foram:
+Analisando o comportamento das previsões geradas (`figuras/baselines/baselines_previsao_*.png`), os principais resultados observados foram:
 
 - **Naive Sazonal ($m=7$):** Como as três séries apresentam forte sazonalidade semanal, este foi, de longe, o baseline que apresentou o melhor resultado visual. Ele conseguiu reproduzir fielmente os ciclos de dias da semana (como os picos de fim de semana), acompanhando bem de perto a série de validação real.
 
@@ -72,72 +96,87 @@ O código está em `sarima.py`. O ajuste usa só o treino (até 2016-03-27), com
 
 ### Como as ordens foram escolhidas
 
-1. **Diferenciação.** A ACF no nível tem picos de $\sim 0{,}8$ em $7, 14, \dots$ que quase não caem, então usamos $D = 1$ com $m = 7$ nas três séries. Depois de $(1 - B^7)$ o ADF rejeita raiz unitária nas três ($p < 10^{-26}$).
-2. **Ponto de partida pela ACF/PACF de $(1 - B^7)y$.** Pico isolado na defasagem $7$ da ACF e PACF caindo em $7, 14, 21, 28$ dão $Q = 1$ e $P = 0$. Nas defasagens baixas, a ACF cai aos poucos e a PACF corta na $1$, o que dá $p = 1$. O ponto de partida é o $\text{SARIMA}(1,0,0)(0,1,1)_7$.
-3. **Refino por AIC/BIC no treino**, comparando com modelos vizinhos (a tabela é impressa pelo `main.py`):
+A ordem é escolhida em `sarima.selecionar()` (rodado por `python selecao.py --familias sarima`). A grade inteira, com AIC, BIC, convergência e raízes, fica em `selecao/sarima.csv`. A ordem vencedora e os coeficientes ficam em `selecao/escolhas.json`. As regras foram fixadas nesta ordem, só com o treino:
 
-| Modelo | store_total (AIC / BIC) | FOODS (AIC / BIC) | HOBBIES (AIC / BIC) |
+1. **$D = 1$ pelo diagnóstico.** A ACF no nível tem picos de $\sim 0{,}8$ em $7, 14, \dots$ que quase não caem (`figuras/diagnostico/diagnostico_*.png`), então usamos $D = 1$ com $m = 7$ nas três séries.
+2. **$d$ por teste de estacionariedade, depois da diferença sazonal.** Começando em $d = 0$, testamos $(1 - B)^d (1 - B^7) y$ com o ADF ($H_0$: raiz unitária) e o KPSS ($H_0$: estacionária). Paramos no menor $d$ em que o ADF rejeita **e** o KPSS não rejeita, a $5\%$. Se os dois discordam, diferenciamos mais uma vez. Essa é a regra declarada para margens pequenas entre duas diferenciações.
+
+   | Série | $d$ | ADF $p$ | KPSS $p$ | Resultado |
+   |---|---|---|---|---|
+   | store_total | $0$ | $3{,}5 \times 10^{-30}$ | $\ge 0{,}10$ | estacionária |
+   | FOODS | $0$ | $7{,}8 \times 10^{-28}$ | $\ge 0{,}10$ | estacionária |
+   | HOBBIES | $0$ | $5{,}7 \times 10^{-27}$ | $\ge 0{,}10$ | estacionária |
+
+   O statsmodels trunca o $p$ do KPSS em $0{,}10$; a estatística fica abaixo do valor crítico de $10\%$. Assim, $d = 0$ nas três séries. **Na Task 1, o $d = 1$ de HOBBIES tinha saído do AIC, comparando modelos com diferenciações diferentes. Isso não vale, porque a verossimilhança de séries diferenciadas de forma diferente não é comparável.**
+3. **Com $d$ e $D$ fixos, grade automática por AIC.** Usamos $p, q \in \{0, 1, 2\}$ e $P, Q \in \{0, 1\}$, ou seja, $36$ modelos por série, todos com o mesmo $d = 0$ e $D = 1$. Vence o menor AIC entre os que convergiram. O ponto de partida da ACF/PACF de $(1 - B^7)y$, o $\text{SARIMA}(1,0,0)(0,1,1)_7$, está dentro da grade.
+4. **Restrições ligadas.** `enforce_stationarity=True` e `enforce_invertibility=True`, com `maxiter=1000`. Todos os $108$ ajustes convergiram.
+5. **Raiz AR quase unitária fica fora.** Sai da disputa o candidato com raiz do AR não sazonal de módulo $< 1{,}05$. Essa regra entrou depois de vermos, **no treino**, que o menor AIC era sempre um $(2,0,2)$ com raiz AR $\approx 1{,}00$ e raiz MA $\approx 1{,}04$. As duas quase se cancelam, e o AR encostado em $1$ é um $d = 1$ disfarçado, contra o que a regra 2 decidiu. Saíram $5$ candidatos em store_total, $4$ em FOODS e $10$ em HOBBIES. Os modelos descartados com menor AIC foram o $(2,0,2)(1,1,1)_7$ em store_total e FOODS e o $(2,0,2)(0,1,1)_7$ em HOBBIES.
+
+Os quatro primeiros colocados de cada série depois das regras 3 a 5 (AIC / BIC):
+
+| Posição | store_total | FOODS | HOBBIES |
 |---|---|---|---|
-| $(1,0,0)(0,1,1)_7$ | $27773{,}9$ / $27790{,}6$ | $26692{,}7$ / $26709{,}3$ | $22062{,}4$ / $22079{,}0$ |
-| $(1,0,1)(0,1,1)_7$ | $\mathbf{27761{,}4}$ / $\mathbf{27783{,}5}$ | $\mathbf{26678{,}1}$ / $\mathbf{26700{,}3}$ | $22020{,}8$ / $22043{,}0$ |
-| $(2,0,0)(0,1,1)_7$ | $27763{,}3$ / $27785{,}4$ | $26680{,}6$ / $26702{,}7$ | $22041{,}9$ / $22064{,}1$ |
-| $(1,0,1)(1,1,1)_7$ | $27763{,}4$ / $27791{,}1$ | $26679{,}9$ / $26707{,}5$ | $22018{,}7$ / $22046{,}4$ |
-| $(0,1,1)(0,1,1)_7$ | $27907{,}4$ / $27924{,}0$ | $26891{,}8$ / $26908{,}4$ | $22032{,}9$ / $22049{,}5$ |
-| $(1,1,1)(0,1,1)_7$ | $27769{,}0$ / $27791{,}1$ | $26692{,}4$ / $26714{,}5$ | $\mathbf{21996{,}5}$ / $\mathbf{22018{,}7}$ |
+| 1º | $(1,0,2)(0,1,1)_7$: $27758{,}3$ / $27786{,}0$ | $(1,0,2)(0,1,1)_7$: $26674{,}0$ / $26701{,}7$ | $(2,0,0)(0,1,1)_7$: $22041{,}9$ / $22064{,}1$ |
+| 2º | $(1,0,1)(0,1,1)_7$: $27761{,}4$ / $27783{,}6$ | $(1,0,2)(1,1,1)_7$: $26675{,}7$ / $26708{,}9$ | $(2,0,0)(1,1,1)_7$: $22043{,}8$ / $22071{,}5$ |
+| 3º | $(2,0,0)(0,1,1)_7$: $27763{,}3$ / $27785{,}4$ | $(1,0,1)(0,1,1)_7$: $26678{,}1$ / $26700{,}3$ | $(0,0,2)(0,1,1)_7$: $22059{,}0$ / $22081{,}1$ |
+| 4º | $(1,0,1)(1,1,1)_7$: $27763{,}4$ / $27791{,}1$ | $(1,0,1)(1,1,1)_7$: $26679{,}9$ / $26707{,}5$ | $(0,0,2)(1,1,1)_7$: $22061{,}0$ / $22088{,}7$ |
+
+As margens até o $2^\circ$ colocado são pequenas ($\Delta\text{AIC} = 3{,}1$, $1{,}7$ e $1{,}9$). Elas não foram desempatadas pela validação: vale o menor AIC, como fixado na regra 3.
 
 ### Modelos escolhidos
 
-| Série | Modelo | $\phi_1$ | $\theta_1$ | $\Theta_1$ |
-|---|---|---|---|---|
-| store_total | $\text{SARIMA}(1,0,1)(0,1,1)_7$ | $0{,}622$ | $-0{,}207$ | $-0{,}850$ |
-| FOODS | $\text{SARIMA}(1,0,1)(0,1,1)_7$ | $0{,}678$ | $-0{,}186$ | $-0{,}860$ |
-| HOBBIES | $\text{SARIMA}(1,1,1)(0,1,1)_7$ | $0{,}159$ | $-0{,}947$ | $-0{,}999$ |
+| Série | Modelo | $\phi_1$ | $\phi_2$ | $\theta_1$ | $\theta_2$ | $\Theta_1$ | Menor raiz AR / MA |
+|---|---|---|---|---|---|---|---|
+| store_total | $\text{SARIMA}(1,0,2)(0,1,1)_7$ | $0{,}801$ | — | $-0{,}388$ | $-0{,}115$ | $-0{,}870$ | $1{,}25$ / $1{,}71$ |
+| FOODS | $\text{SARIMA}(1,0,2)(0,1,1)_7$ | $0{,}795$ | — | $-0{,}303$ | $-0{,}102$ | $-0{,}875$ | $1{,}26$ / $1{,}98$ |
+| HOBBIES | $\text{SARIMA}(2,0,0)(0,1,1)_7$ | $0{,}230$ | $0{,}112$ | — | — | $-0{,}902$ | $2{,}13$ / — |
 
-- **store_total e FOODS:** acrescentar um $\text{MA}(1)$ ao ponto de partida reduz AIC e BIC. O $\text{AR}$ sazonal ($P = 1$) piora os dois critérios. Não usamos $d = 1$ porque o $(1,1,1)(0,1,1)_7$ tem BIC maior e a série, depois da diferença sazonal, já é estacionária.
-- **HOBBIES:** é a única série em que os modelos com $d = 1$ ganham dos com $d = 0$, o que combina com a quebra de nível de 2013 vista no diagnóstico. O $(1,1,1)(0,1,1)_7$ tem o menor AIC e BIC. O $\Theta_1 \approx -1$ fica na fronteira de invertibilidade: é o que o diagnóstico já indicava, uma sazonalidade semanal quase determinística.
+- **Coeficientes perto de $-1$.** Nenhum dos três vencedores tem coeficiente com $|\cdot| > 0{,}95$. O mais perto de $-1$ é o $\Theta_1$ sazonal, entre $-0{,}87$ e $-0{,}90$. Ele indica uma sazonalidade semanal forte e quase determinística, como o diagnóstico já mostrava, mas ainda dentro da região de invertibilidade.
+- **Mudança em HOBBIES.** O modelo da Task 1, $(1,1,1)(0,1,1)_7$, tinha $\Theta_1 = -0{,}999$, na fronteira de invertibilidade, e um $d = 1$ que o teste não sustenta. Com $d = 0$, HOBBIES fica com um $\text{AR}(2)$ não sazonal e o mesmo $\text{MA}(1)$ sazonal das outras séries.
+- **store_total e FOODS.** Ganham um $\theta_2$ pequeno em relação ao $(1,0,1)(0,1,1)_7$ da Task 1.
 
 ### Resíduos
 
-As figuras `figuras/sarima_residuos_*.png` mostram os resíduos e suas ACF/PACF. O Ljung-Box rejeita ruído branco nas três séries ($p \le 0{,}002$ em store_total, $p < 0{,}001$ em FOODS e $p = 0{,}022$ / $0{,}005$ nas defasagens $14$ / $28$ em HOBBIES), então os modelos não estão totalmente adequados. Em store_total e FOODS o que sobra é a autocorrelação nas defasagens $29\text{–}32$ (até $\sim 0{,}16$), o ciclo mensal já apontado no diagnóstico. Um SARIMA com $m = 7$ e sem regressores não consegue capturar esse ciclo. Em HOBBIES as autocorrelações que sobram são pequenas ($|\rho| < 0{,}07$) e sem padrão.
+As figuras `figuras/sarima/sarima_residuos_*.png` mostram os resíduos e suas ACF/PACF. O Ljung-Box rejeita ruído branco nas três séries ($p < 0{,}001$ nas defasagens $14$ e $28$), então os modelos não estão totalmente adequados. Em store_total e FOODS o que sobra é a autocorrelação nas defasagens $29\text{–}32$, o ciclo mensal já apontado no diagnóstico, que um SARIMA com $m = 7$ e sem regressores não consegue capturar. Por isso o `sarimax.py` acrescenta o SNAP e os eventos como regressores, com erro SARIMA de mesma ordem.
 
 ### Previsão
 
-As figuras `figuras/sarima_previsao_*.png` mostram a previsão dos $28$ dias com intervalo de $95\%$ ao lado do realizado. As previsões são gravadas em `previsoes_validacao.csv` com `modelo = sarima`.
+As figuras `figuras/sarima/sarima_previsao_*.png` mostram a previsão dos $28$ dias com intervalo de $95\%$ ao lado do realizado. As previsões são gravadas em `previsoes_validacao.csv` com `modelo = sarima`.
 
 
 ## Comparação do modelo complexo com os quatro baselines
 
-O modelo mais complexo, o **SARIMA**, foi comparado com os quatro baselines (média, naive, naive sazonal com m = 7 e drift) no mesmo split, no horizonte de validação de 28 dias (2016-03-28 a 2016-04-24). As métricas estão em `metricas.csv`.
+O modelo mais complexo, o **SARIMA**, foi comparado com os quatro baselines (média, naive, naive sazonal com m = 7 e drift) no mesmo split, no horizonte de validação de 28 dias (2016-03-28 a 2016-04-24). As métricas estão em `metricas.csv`. Os números abaixo já usam as ordens escolhidas pela regra de diferenciação da seção anterior.
 
 ### Redução do erro do SARIMA frente a cada baseline
 
 | Série | Métrica | vs. média | vs. naive | vs. naive sazonal | vs. drift |
 |---|---|---:|---:|---:|---:|
-| store_total | MAE | −61,1% | −63,3% | −31,1% | −63,3% |
-| store_total | RMSE | −64,3% | −59,0% | −39,5% | −59,0% |
-| FOODS | MAE | −57,7% | −66,4% | −35,1% | −66,4% |
-| FOODS | RMSE | −59,9% | −62,7% | −35,9% | −62,7% |
-| HOBBIES | MAE | −33,3% | −56,2% | −27,6% | −56,6% |
-| HOBBIES | RMSE | −32,5% | −53,4% | −35,0% | −53,7% |
+| store_total | MAE | −61,4% | −63,5% | −31,5% | −63,6% |
+| store_total | RMSE | −63,9% | −58,6% | −38,9% | −58,6% |
+| FOODS | MAE | −58,2% | −66,9% | −36,0% | −66,9% |
+| FOODS | RMSE | −60,1% | −62,9% | −36,2% | −62,9% |
+| HOBBIES | MAE | −30,1% | −54,1% | −24,1% | −54,4% |
+| HOBBIES | RMSE | −34,6% | −54,9% | −37,0% | −55,1% |
 
 ### Resultado geral
 
-O SARIMA obteve o menor MAE, RMSE e MASE nas três séries. Ele não perdeu para nenhum baseline, incluindo a média e o naive sazonal, que são os mais relevantes por serem os mais competitivos neste problema.
+O SARIMA obteve o menor MAE, RMSE e MASE entre os modelos da Task 1 nas três séries. Ele não perdeu para nenhum baseline, incluindo a média e o naive sazonal, que são os mais competitivos neste problema.
 
 ### Contra o naive sazonal
 
-O naive sazonal é o melhor baseline em `store_total` e `FOODS`, e o SARIMA o supera com folga: o MAE cai 31,1% em `store_total` e 35,1% em `FOODS`. Em `HOBBIES` a vantagem é menor (−27,6% no MAE).
+O naive sazonal é o melhor baseline em `store_total` e `FOODS`, e o SARIMA o supera com folga: o MAE cai 31,5% em `store_total` e 36,0% em `FOODS`. Em `HOBBIES` a vantagem é menor (−24,1% no MAE).
 
-O MASE do naive sazonal fica em torno de 1 (1,06 / 1,01 / 1,12), ou seja, na validação ele erra aproximadamente o mesmo que errou in-sample, que é o esperado para a escala usada. O SARIMA fica abaixo de 1 nas três séries (0,73 / 0,65 / 0,81), isto é, erra menos do que o naive sazonal errou no treino.
+O MASE do naive sazonal fica em torno de 1 (1,06 / 1,01 / 1,12), ou seja, na validação ele erra aproximadamente o mesmo que errou in-sample, que é o esperado para a escala usada. O SARIMA fica abaixo de 1 nas três séries (0,72 / 0,64 / 0,85), isto é, erra menos do que o naive sazonal errou no treino.
 
 ### Contra média, naive e drift
 
 Esses três são claramente piores. O naive e o drift têm desempenho bem semelhante (MASE ≈ 1,85–1,98), porque a inclinação do drift estimada no treino é muito pequena e a previsão praticamente repete o último valor, sem capturar o padrão semanal. A média também ignora a sazonalidade e erra mais que o naive sazonal em `store_total` e `FOODS`.
 
-### Outras observações:
+### Outras observações
 
-1. **HOBBIES é o caso mais apertado.** Nessa série o ganho do SARIMA é o menor e, no RMSE, a *média* (141,3) supera o naive sazonal (146,7), embora o naive sazonal ganhe da média no MAE (102,3 vs. 111,0). Isso sugere que a série é ruidosa, com erros grandes pontuais que o naive sazonal replica ao copiar a semana anterior, e que o sinal sazonal semanal é mais fraco aqui do que nas outras séries.
-2. **Complexidade.** O SARIMA exige identificação de ordem e ajuste, enquanto o naive sazonal não tem parâmetros. Em `HOBBIES` o ganho absoluto é pequeno (≈ 28 unidades de MAE), e o custo de complexidade pode pesar mais.
+1. **HOBBIES é o caso mais apertado.** Nessa série o ganho do SARIMA é o menor e, no RMSE, a *média* (141,3) supera o naive sazonal (146,7), embora o naive sazonal ganhe da média no MAE (102,3 vs. 111,0). A série é ruidosa, com erros grandes pontuais que o naive sazonal replica ao copiar a semana anterior, e o sinal sazonal semanal é mais fraco que nas outras.
+2. **Complexidade.** O SARIMA exige identificação de ordem e ajuste, enquanto o naive sazonal não tem parâmetros. Em `HOBBIES` o ganho absoluto é de ≈ 25 unidades de MAE.
 
 ### Conclusão
 
@@ -146,11 +185,11 @@ Nas três séries, o ganho do SARIMA sobre o naive sazonal é consistente em MAE
 
 # Task 2
 
-## Estratégia e features
+## Estratégia, features e backtest
 
-O código está em `features.py`, que monta a tabela usada por todas as classes da Task 2 (`linear.py`, `boosting.py` e `rede.py`), e em `residuos.py`, que faz o diagnóstico dos resíduos no treino. Usamos a estratégia **direta**: um único modelo por série prevê os 28 dias, e toda coluna que depende de y usa defasagem de **28 dias ou mais**. Assim, o lag de qualquer dia da validação cai dentro do treino. No código, a série usada para os lags é o treino seguido de 28 `NaN` nas datas da validação, e um `assert` exige que a matriz da validação não tenha `NaN`. Se algum lag tocasse a validação, a execução pararia. O y da validação só é lido para desenhar o gráfico e calcular as métricas.
+O código comum está em `features.py` (tabelas de features), `backtest.py` (origens e regra de escolha) e `residuos.py` (diagnóstico dos resíduos no treino). Cada série tem o próprio ajuste: `store_total`, `FOODS` e `HOBBIES` nunca estão na mesma tabela.
 
-Cada série tem o próprio ajuste: `store_total`, `FOODS` e `HOBBIES` nunca estão na mesma tabela.
+### Colunas
 
 | Grupo | Colunas | Origem |
 |---|---|---|
@@ -160,106 +199,144 @@ Cada série tem o próprio ajuste: `store_total`, `FOODS` e `HOBBIES` nunca est�
 | Tipo de evento | Cultural, National, Religious, Sporting | `event_type_1/2` |
 | SNAP | `snap_CA` | `covariaveis.csv` |
 | Preço | `preco_<série>`, padronizado com média e desvio **do treino** | `covariaveis.csv` |
-| Lags | `y[t-28]`, `y[t-35]`, `y[t-42]`, `y[t-49]` e a média de `y[t-28]` a `y[t-55]` | treino |
+| y, estratégia direta | conjunto `lags` (`y[t-28]`, `y[t-35]`, `y[t-42]`, `y[t-49]`), `media` (média de `y[t-28]` a `y[t-55]`) ou `ambos` | treino |
+| y, estratégia recursiva | `y[t-1]`, …, `y[t-7]`, `y[t-14]`, `y[t-21]`, `y[t-28]` e a média de `y[t-1]` a `y[t-28]` | treino e, no horizonte, a própria previsão |
 
-- **Lags e alvo.** Os lags são calculados sobre a série com os zeros de Natal interpolados, a mesma `limpar_natal` do SARIMA, para que um zero não contamine os dias seguintes. O alvo continua sendo o y bruto, e o zero do Natal fica a cargo da dummy.
-- **Padronização.** A série é padronizada com média e desvio do treino e a previsão volta à escala original no fim.
-- **Primeiros 55 dias.** Ficam fora do ajuste, porque ainda não têm todos os lags.
-- **Sem tendência linear.** A média dos lags já carrega o nível recente. Uma reta ajustada em cinco anos extrapolaria mal, principalmente em HOBBIES, que tem a quebra de nível de 2013.
-- **Escolha a priori.** A lista de colunas foi fixada antes de olharmos o erro da validação, a partir do diagnóstico da Task 1:
-  - sazonalidade semanal: dia da semana e lags múltiplos de 7;
-  - quedas de Natal e Thanksgiving: dummies;
-  - ciclo mensal que sobrou nos resíduos do SARIMA: SNAP.
+- **Direta.** Toda coluna de y tem defasagem de $28$ dias ou mais, então o lag de qualquer dia do horizonte cai antes da origem. No código, a série dos lags é o histórico seguido de $28$ `NaN`, e um `assert` exige que a matriz do horizonte não tenha `NaN`.
+- **Recursiva.** O modelo é ajustado com lags curtos. No horizonte, a previsão de cada dia volta como lag do dia seguinte. O y depois da origem nunca entra: o horizonte começa `NaN` e só recebe as previsões do próprio modelo, e um `assert` checa isso a cada passo.
+- **Lags sobre a série sem os zeros de Natal** (`limpar_natal`), para um zero não contaminar os dias seguintes. O alvo é o y bruto, e o Natal fica a cargo da dummy.
+- **Padronização** da série e do preço com média e desvio só do histórico até a origem.
+
+### Backtest: como cada escolha é feita
+
+A validação (2016-03-28 a 2016-04-24) só publica o resultado: ela não entra em nenhuma tabela em que se escolhe coluna, estratégia, família ou hiperparâmetro. As escolhas saem de `python selecao.py` por backtest **dentro do treino**:
+
+- **Origens.** São $7$, todas domingos, a cada $28$ dias: 2015-09-13, 2015-10-11, 2015-11-08, 2015-12-06, 2016-01-03, 2016-01-31 e 2016-02-28. Cada uma prevê os $28$ dias seguintes, e a última janela termina em 2016-03-27, a origem real (domingo de Páscoa). A escolha nunca depende de uma janela só.
+- **Critério.** MAE médio nas $7$ origens, sem o 25/12, quando a loja fecha e o zero é conhecido de antemão.
+- **Regra para margens pequenas.** Vence o **primeiro candidato da grade** cujo MAE médio fica a até $1\%$ do menor. Cada grade começa pelo candidato mais simples (OLS, o default da biblioteca, a MLP menor). Uma diferença menor que $1\%$ entre $7$ janelas não se separa do ruído.
+- **Tabelas.** Cada candidato em cada origem fica em `selecao/<família>.csv`, e o vencedor de cada série em `selecao/escolhas.json`, que é o que o `main.py` usa.
 
 ## `linear`
 
-Usamos regressão linear por mínimos quadrados (OLS, `sklearn.linear_model.LinearRegression`). O OLS **não tem hiperparâmetro**, então não há nada a escolher pela validação. O R² no treino é $0{,}856$ em store_total, $0{,}817$ em FOODS e $0{,}541$ em HOBBIES. As figuras `figuras/linear_previsao_*.png` mostram a previsão ao lado do realizado.
+O código está em `linear.py`. A escolha tem duas etapas, as duas no backtest.
 
-| Série | Métrica | linear | naive sazonal | SARIMA | linear vs. naive sazonal | linear vs. SARIMA |
-|---|---|---:|---:|---:|---:|---:|
-| store_total | MAE | 200,3 | 459,2 | 316,6 | −56,4% | −36,7% |
-| store_total | RMSE | 241,3 | 655,5 | 396,5 | −63,2% | −39,1% |
-| store_total | MASE | 0,460 | 1,056 | 0,728 | −56,4% | −36,7% |
-| FOODS | MAE | 122,0 | 343,9 | 223,1 | −64,5% | −45,3% |
-| FOODS | RMSE | 149,2 | 420,1 | 269,5 | −64,5% | −44,6% |
-| FOODS | MASE | 0,357 | 1,005 | 0,652 | −64,5% | −45,3% |
-| HOBBIES | MAE | 75,6 | 102,3 | 74,0 | −26,1% | **+2,1%** |
-| HOBBIES | RMSE | 89,1 | 146,7 | 95,4 | −39,2% | −6,5% |
-| HOBBIES | MASE | 0,827 | 1,120 | 0,810 | −26,1% | **+2,1%** |
+**Etapa 1, linear comum (OLS).** A estratégia direta com cada conjunto de colunas de y entra na mesma tabela que a estratégia recursiva (MAE médio nas $7$ origens):
 
-- **Contra o naive sazonal.** O linear **não perde** em nenhuma série nem métrica.
-- **Contra o SARIMA, em store_total e FOODS.** O linear ganha com folga, reduzindo o MAE em 37% e 45%. O SARIMA com $m = 7$ e sem regressores não enxerga o ciclo mensal; o linear recebe o SNAP, que pesa mais em alimentos, e o nível recente pelos lags.
-- **Em HOBBIES.** O linear perde para o SARIMA no MAE e no MASE (+2,1%) e ganha no RMSE (−6,5%), ou seja, erra menos nos dias de erro grande.
-- **O que muda em HOBBIES em relação a FOODS.** HOBBIES usa as mesmas colunas, mas com ajuste próprio e o preço da própria categoria. A série tem mais ruído e não tem ciclo mensal (diagnóstico da Task 1), então o SNAP ajuda pouco e o R² no treino é bem menor ($0{,}54$). O ganho do linear aqui vem quase todo do padrão semanal e do nível, que o SARIMA já capturava.
-- **Resíduos no treino (`figuras/linear_residuos_*.png`).** Os resíduos têm média zero nas três séries e desvio padrão de $373{,}4$ (`store_total`), $298{,}7$ (`FOODS`) e $83{,}0$ (`HOBBIES`). O teste de Ljung-Box rejeita ruído branco nas defasagens $14$ e $28$ ($p < 10^{-75}$ nas três séries), com ACF no lag $1$ de $\sim 0{,}36$ (`store_total`), $\sim 0{,}45$ (`FOODS`) e $\sim 0{,}24$ (`HOBBIES`). Isso é esperado na **estratégia direta** para $H = 28$: como o modelo só recebe lags $\ge 28$ dias (sem $y_{t-1}, \dots, y_{t-7}$), choques locais de uma semana para a seguinte permanecem correlacionados nos resíduos in-sample. Em compensação, a elevação mensal em torno das defasagens $28\text{–}32$ que aparecia nos resíduos do SARIMA cai bastante, já que o linear incorpora o `snap_CA` e as dummies de mês.
+| Candidato | store_total | FOODS | HOBBIES |
+|---|---:|---:|---:|
+| OLS direta, `lags` | $324{,}4$ | $270{,}8$ | $63{,}2$ |
+| OLS direta, `media` | $325{,}6$ | $265{,}7$ | $\mathbf{59{,}6}$ |
+| OLS direta, `ambos` | $320{,}2$ | $260{,}1$ | $59{,}5$ |
+| OLS recursiva | $\mathbf{305{,}7}$ | $\mathbf{237{,}4}$ | $59{,}1$ |
 
-## `boosting`
+Em store_total e FOODS a recursiva vence com folga ($-4{,}5\%$ e $-8{,}7\%$ contra a melhor direta) e ganha $4$ das $7$ origens. Em HOBBIES a recursiva tem o menor MAE, mas a direta com `media` e com `ambos` ficam a menos de $1\%$ dela, então vale a regra da margem: fica a primeira da grade dentro de $1\%$, a **direta com a média dos lags**.
 
-O código está em `boosting.py`. Usamos *gradient boosting* de árvores baseado em histogramas (`sklearn.ensemble.HistGradientBoostingRegressor`), ajustado separadamente para cada série sobre a mesma matriz de features de `features.py` (estratégia direta, lags $\ge 28$ e padronização com média e desvio exclusivos do treino).
+**Etapa 2, só depois do OLS: Ridge e Lasso.** Partem da configuração que venceu a etapa 1 em cada série. As colunas são padronizadas (`StandardScaler`) antes da penalização, e o $\alpha$ é varrido em $\{0{,}1;\ 1;\ 10;\ 100;\ 1000\}$ (Ridge) e $\{10^{-4};\ 10^{-3};\ 10^{-2};\ 10^{-1}\}$ (Lasso). O OLS entra primeiro na mesma tabela. O melhor penalizado foi o Lasso com $\alpha = 10^{-3}$ em store_total ($304{,}8$ contra $305{,}7$) e em FOODS ($235{,}9$ contra $237{,}4$), margens de $0{,}3\%$ e $0{,}6\%$. Ficam abaixo de $1\%$, então o **OLS permanece**. Em HOBBIES nenhum penalizado chega perto. Como são $27$ a $37$ colunas, o Lasso faz o papel de seleção de variáveis que o checklist pede para muitos preditores, e ele não melhora o OLS de forma que se distinga do ruído.
 
-### Decisões e hiperparâmetros
+| Série | Vencedor publicado como `linear` |
+|---|---|
+| store_total | OLS, estratégia recursiva |
+| FOODS | OLS, estratégia recursiva |
+| HOBBIES | OLS, estratégia direta, colunas de calendário/covariáveis + média de `y[t-28]` a `y[t-55]` |
 
-- **Hiperparâmetros fixados a priori:** mantivemos os valores padrão da biblioteca (`learning_rate = 0.1`, `max_iter = 100`, `max_leaf_nodes = 31`, `min_samples_leaf = 20`, perda quadrática), fixando `early_stopping=False` e `random_state=0`. Nenhum hiperparâmetro foi escolhido ou ajustado olhando o erro da validação. Desligar o `early_stopping` evita que o estimador separe internamente uma fração aleatória (embaralhada) do treino para parada antecipada.
-- **Ajuste e resíduos no treino (`figuras/boosting_residuos_*.png`):** por capturar interações não lineares entre dia da semana, mês, SNAP, eventos, preço e lags, o ajuste in-sample sobe para $R^2 = 0{,}953$ em `store_total` (desvio dos resíduos de $213{,}7$), $R^2 = 0{,}946$ em `FOODS` (desvio de $162{,}3$) e $R^2 = 0{,}855$ em `HOBBIES` (desvio de $46{,}7$). Na ACF/PACF dos resíduos, a autocorrelação residual cai drasticamente em relação ao modelo linear: o lag $1$ recua para $\sim 0{,}14$ (`store_total`), $\sim 0{,}17$ (`FOODS`) e $\sim 0{,}07$ (`HOBBIES`), e os múltiplos sazonais ($7, 14, 21$) ficam quase todos dentro da banda de confiança (embora o Ljung-Box ainda rejeite ruído branco a $5\%$, com $p(14) = 5{,}4 \times 10^{-11}$ em `store_total`, $1{,}9 \times 10^{-10}$ em `FOODS` e $0{,}0015$ em `HOBBIES`).
+- **Resíduos no treino** (`figuras/linear/linear_residuos_*.png`). Na recursiva, os lags curtos levam embora quase toda a autocorrelação: Ljung-Box $p(14) = 0{,}51$ em store_total e $0{,}40$ em FOODS (não rejeita ruído branco), com uma rejeição leve em $28$ ($p = 0{,}014$ e $0{,}025$). Em HOBBIES, na direta, o Ljung-Box rejeita com folga ($p < 10^{-78}$). Isso é esperado sem lags curtos, porque choques de uma semana para a seguinte ficam nos resíduos in-sample.
+- **O que muda em HOBBIES em relação a FOODS.** HOBBIES tem ajuste e backtest próprios, com o preço da própria categoria. É mais ruidosa e não tem ciclo mensal, então nenhuma estratégia se destaca, e a regra da margem fica com a direta, que é mais simples.
+- **Validação** (só publica): MAE $193{,}5$ em store_total, $148{,}9$ em FOODS e $75{,}5$ em HOBBIES. O linear não perde para o naive sazonal em nenhuma série nem métrica. A comparação completa com as outras classes está no resumo no fim do README.
 
-### Resultados na validação
+## Árvore (`boosting`)
 
-As figuras `figuras/boosting_previsao_*.png` mostram a previsão dos $28$ dias ao lado do realizado.
+O código está em `boosting.py`. O default da biblioteca não é tratado como escolha: ele é só o primeiro ponto de uma grade que roda no backtest, em duas famílias, sobre a matriz direta de `features.py` (conjunto `ambos`):
 
-| Série | Métrica | boosting | naive sazonal | SARIMA | linear | vs. naive sazonal | vs. SARIMA | vs. linear |
-|---|---|---:|---:|---:|---:|---:|---:|---:|
-| store_total | MAE | **195,5** | 459,2 | 316,6 | 200,3 | −57,4% | −38,2% | −2,4% |
-| store_total | RMSE | 258,3 | 655,5 | 396,5 | **241,3** | −60,6% | −34,9% | +7,0% |
-| store_total | MASE | **0,449** | 1,056 | 0,728 | 0,460 | −57,4% | −38,2% | −2,4% |
-| FOODS | MAE | 175,6 | 343,9 | 223,1 | **122,0** | −48,9% | −21,3% | +44,0% |
-| FOODS | RMSE | 209,9 | 420,1 | 269,5 | **149,2** | −50,0% | −22,1% | +40,6% |
-| FOODS | MASE | 0,513 | 1,005 | 0,652 | **0,357** | −48,9% | −21,3% | +44,0% |
-| HOBBIES | MAE | 86,9 | 102,3 | **74,0** | 75,6 | −15,0% | **+17,4%** | +15,0% |
-| HOBBIES | RMSE | 105,4 | 146,7 | 95,4 | **89,1** | −28,1% | **+10,6%** | +18,3% |
-| HOBBIES | MASE | 0,951 | 1,120 | **0,810** | 0,827 | −15,0% | **+17,4%** | +15,0% |
+- **Gradient boosting** (`HistGradientBoostingRegressor`): número de árvores (`max_iter`) $\in \{100, 300\}$, profundidade $\in \{\text{sem limite}, 3, 6\}$, mínimo por folha $\in \{20, 50\}$. Usamos `early_stopping=False`, porque senão o estimador separa uma fração embaralhada do treino, e `random_state=0`.
+- **Floresta aleatória** (`RandomForestRegressor`): número de árvores $\in \{100, 300\}$, profundidade $\in \{\text{sem limite}, 8\}$, mínimo por folha $\in \{1, 10\}$.
 
-- **Contra o naive sazonal.** O `boosting` **não perde** em nenhuma série nem métrica (reduz o MAE em $57{,}4\%$ em `store_total`, $48{,}9\%$ em `FOODS` e $15{,}0\%$ em `HOBBIES`).
-- **Em `store_total`.** O `boosting` alcança o **menor MAE ($195{,}5$) e MASE ($0{,}449$) entre todos os modelos do trabalho**, superando com folga o SARIMA (−38,2%) e batendo levemente o `linear` (−2,4% em MAE/MASE, mas com RMSE 7,0% maior). Na série agregada da loja, a combinação não linear entre calendário, SNAP e nível recente ajuda a acertar os picos de fim de semana do início do mês.
-- **Em `FOODS`.** Supera com folga o naive sazonal (−48,9% no MAE) e o SARIMA (−21,3% no MAE), mas fica atrás do `linear` (+44,0% no MAE). Como a dinâmica de `FOODS` é fortemente aditiva nos efeitos de dia da semana e SNAP, a flexibilidade das $100$ árvores com até $31$ folhas sobreajusta parte das oscilações do treino ($R^2 = 0{,}946$ vs. $0{,}817$ no linear).
-- **O que muda em `HOBBIES` em relação a `FOODS`.** Com ajuste próprio e `preco_HOBBIES`, o `boosting` ganha do naive sazonal nas três métricas, mas **perde para o SARIMA** (+17,4% no MAE e +10,6% no RMSE) e para o `linear` (+15,0% no MAE). Em `HOBBIES` a razão sinal-ruído é baixa e não há ciclo mensal de SNAP; ao subir o $R^2$ de treino de $0{,}541$ (linear) para $0{,}855$, a árvore memoriza ruído específico do histórico e generaliza pior nos $28$ dias de validação.
+A família pode mudar de série para série. No CSV, a classe sai como `boosting` se vencer o gradient boosting e como `arvore` se vencer a floresta. MAE médio nas $7$ origens (tabela completa em `selecao/arvore.csv`):
+
+| | store_total | FOODS | HOBBIES |
+|---|---:|---:|---:|
+| Default (100 árvores, sem limite de profundidade, folha 20) | $328{,}1$ | $\mathbf{272{,}8}$ | $66{,}2$ |
+| Melhor boosting da grade | $320{,}5$ (300, prof. 3, folha 20) | $272{,}5$ (100, prof. 6, folha 20) | $64{,}2$ (100, prof. 3, folha 20) |
+| Melhor floresta da grade | $333{,}7$ | $281{,}5$ | $65{,}0$ |
+| **Vencedor** (regra da margem de $1\%$) | **100, prof. 6, folha 20** ($321{,}1$) | **default** ($272{,}8$) | **100, prof. 3, folha 20** ($64{,}2$) |
+
+- **Família.** O boosting vence a floresta nas três séries, de $1{,}2\%$ (HOBBIES) a $4{,}1\%$ (store_total), então as três ficam com `boosting`.
+- **store_total.** O melhor MAE é o de 300 árvores com profundidade 3 ($320{,}5$), mas o de 100 árvores com profundidade 6 ($321{,}1$) fica a $0{,}2\%$ e vem antes na grade.
+- **FOODS.** O default fica a $0{,}1\%$ do melhor e é o primeiro da grade, então fica o default.
+- **HOBBIES, o que muda em relação a FOODS.** Vence a árvore rasa (profundidade 3). A série é mais ruidosa, e árvores profundas aprendem ruído do treino; isso aparece no backtest, sem precisar da validação.
+- **Resíduos no treino** (`figuras/arvore/arvore_residuos_*.png`). O Ljung-Box rejeita ruído branco nas três séries ($p < 10^{-10}$). Com a estratégia direta e sem lags curtos, sobra autocorrelação de curto prazo.
+- **Validação** (só publica): MAE $194{,}4$ em store_total, $180{,}3$ em FOODS e $78{,}6$ em HOBBIES. A árvore não perde para o naive sazonal em nenhuma série nem métrica.
 
 ## `rede`
 
-O código está em `rede.py`. Usamos uma rede neural *Perceptron Multicamadas* (`sklearn.neural_network.MLPRegressor`), ajustada separadamente para cada série sobre a mesma matriz de features de `features.py` (estratégia direta, onde tanto o alvo quanto os lags e o preço já estão padronizados com média e desvio exclusivos do treino).
+O código está em `rede.py`. A grade tem duas arquiteturas de natureza diferente, e o hiperparâmetro varia dentro de cada uma. Cada configuração é a média de $3$ sementes (`SEMENTES = [0, 1, 2]`).
 
-### Decisões e hiperparâmetros
+- **MLP** (`MLPRegressor`, ReLU, sem `early_stopping`), sobre a matriz direta de `features.py`. Camadas ocultas $\in \{(32, 16),\ (64),\ (64, 32)\}$ e penalização L2 $\alpha \in \{10^{-3},\ 10^{-2}\}$.
+- **Sequencial** (PyTorch), na variante **GRU** com $16$ ou $32$ unidades ou **LSTM** com $32$:
+  - **Entrada:** a rede lê os últimos $28$ dias. A cada dia entram a série padronizada (Natal interpolado), o SNAP e o dia da semana (seno e cosseno).
+  - **Saída:** o estado final é concatenado ao calendário conhecido dos $28$ dias seguintes (SNAP, evento, Natal) e passa por uma camada densa que prevê os $28$ dias de uma vez (direta, multi-saída).
+  - **Treino:** uma amostra por origem do histórico cujo alvo inteiro ainda está antes da origem do backtest. Usamos Adam ($\text{lr} = 10^{-3}$, `weight_decay` $= 10^{-4}$), $30$ épocas e lotes de $128$. O tamanho da janela, as épocas e o lote foram fixados pelo custo de computação (o backtest da rede leva $\sim 21$ min), não pela validação.
 
-- **Arquitetura e regularização fixadas a priori:** duas camadas ocultas com `hidden_layer_sizes = (32, 16)`, função de ativação `relu`, penalização L2 `alpha = 1e-2`, `max_iter = 500` e `early_stopping = False`. Como a matriz de entrada tem $26$ colunas, a arquitetura em funil $(26 \to 32 \to 16 \to 1)$ tem capacidade moderada e usa regularização L2 para conter pesos grandes sem consultar a validação.
-- **Média de $5$ sementes (`SEMENTES = [0, 1, 2, 3, 4]`):** como o treinamento da MLP depende da inicialização aleatória dos pesos e da otimização estocástica (Adam), treinamos $5$ redes independentes com sementes fixadas a priori e tomamos a média das previsões no treino e na validação, reduzindo a variância do preditor.
-- **Ajuste e resíduos no treino (`figuras/rede_residuos_*.png`):** o $R^2$ no treino é $0{,}950$ em `store_total` (desvio dos resíduos de $219{,}5$), $0{,}939$ em `FOODS` (desvio de $172{,}4$) e $0{,}858$ em `HOBBIES` (desvio de $46{,}1$). Assim como no linear e no boosting, o Ljung-Box rejeita ruído branco nas defasagens $14$ e $28$ ($p < 10^{-6}$ nas três séries) por conta da autocorrelação de curto prazo no lag $1$ ($\sim 0{,}31$ em `store_total`, $\sim 0{,}37$ em `FOODS` e $\sim 0{,}10$ em `HOBBIES`), inerente ao horizonte direto de $28$ dias sem lags curtos.
+MAE médio nas $7$ origens (tabela completa em `selecao/rede.csv`):
 
-### Resultados na validação
+| Candidato | store_total | FOODS | HOBBIES |
+|---|---:|---:|---:|
+| MLP (32, 16), $\alpha = 10^{-3}$ | $311{,}4$ | $261{,}5$ | $69{,}7$ |
+| MLP (32, 16), $\alpha = 10^{-2}$ | $\mathbf{302{,}7}$ | $268{,}2$ | $71{,}2$ |
+| MLP (64), $\alpha = 10^{-3}$ | $305{,}5$ | $259{,}7$ | $69{,}9$ |
+| MLP (64), $\alpha = 10^{-2}$ | $302{,}6$ | $262{,}3$ | $70{,}1$ |
+| MLP (64, 32), $\alpha = 10^{-3}$ | $317{,}9$ | $273{,}0$ | $76{,}3$ |
+| MLP (64, 32), $\alpha = 10^{-2}$ | $315{,}7$ | $282{,}4$ | $75{,}3$ |
+| GRU 16 | $338{,}0$ | $256{,}2$ | $64{,}7$ |
+| GRU 32 | $315{,}4$ | $\mathbf{241{,}3}$ | $\mathbf{63{,}4}$ |
+| LSTM 32 | $310{,}1$ | $241{,}8$ | $64{,}3$ |
 
-As figuras `figuras/rede_previsao_*.png` mostram a previsão da MLP ao lado do realizado.
+- **A série fica com a arquitetura que venceu as origens dela.**
+  - **store_total:** MLP (32, 16) com $\alpha = 10^{-2}$. A MLP (64) com o mesmo $\alpha$ tem MAE $0{,}1\%$ menor, mas fica dentro da margem e vem depois na grade.
+  - **FOODS e HOBBIES:** a sequencial **GRU 32** vence com folga, $7{,}1\%$ e $9{,}0\%$ abaixo da melhor MLP. A LSTM 32 fica a menos de $1\%$ da GRU 32 nas duas séries, mas vem depois na grade.
+- **O que muda em HOBBIES em relação a FOODS.** As duas ficam com a mesma arquitetura, mas cada uma tem ajuste e backtest próprios. Em HOBBIES as MLPs maiores (64, 32) pioram bastante ($\sim 76$ contra $\sim 70$), sinal de que a série ruidosa não sustenta muitos parâmetros sobre a matriz de $31$ colunas. A GRU, com poucas entradas por passo, generaliza melhor.
+- **Resíduos no treino** (`figuras/rede/rede_residuos_*.png`). Para a GRU, o resíduo é o erro do primeiro dia previsto a partir de cada origem do treino. O Ljung-Box rejeita ruído branco nas três séries ($p < 10^{-4}$).
+- **Validação** (só publica): MAE $246{,}7$ em store_total, $178{,}1$ em FOODS e $71{,}6$ em HOBBIES. A rede não perde para o naive sazonal em nenhuma série nem métrica. Em HOBBIES, a GRU 32 tem o menor MAE e MASE de todos os modelos.
 
-| Série | Métrica | rede | naive sazonal | SARIMA | linear | boosting | vs. naive sazonal | vs. SARIMA |
-|---|---|---:|---:|---:|---:|---:|---:|---:|
-| store_total | MAE | 240,7 | 459,2 | 316,6 | 200,3 | **195,5** | −47,6% | −24,0% |
-| store_total | RMSE | 297,9 | 655,5 | 396,5 | **241,3** | 258,3 | −54,6% | −24,9% |
-| store_total | MASE | 0,553 | 1,056 | 0,728 | 0,460 | **0,449** | −47,6% | −24,0% |
-| FOODS | MAE | 172,4 | 343,9 | 223,1 | **122,0** | 175,6 | −49,9% | −22,7% |
-| FOODS | RMSE | 216,1 | 420,1 | 269,5 | **149,2** | 209,9 | −48,6% | −19,8% |
-| FOODS | MASE | 0,504 | 1,005 | 0,652 | **0,357** | 0,513 | −49,9% | −22,7% |
-| HOBBIES | MAE | 88,5 | 102,3 | **74,0** | 75,6 | 86,9 | −13,5% | **+19,6%** |
-| HOBBIES | RMSE | 102,7 | 146,7 | 95,4 | **89,1** | 105,4 | −30,0% | **+7,7%** |
-| HOBBIES | MASE | 0,969 | 1,120 | **0,810** | 0,827 | 0,951 | −13,5% | **+19,6%** |
+## SARIMAX: covariáveis junto do erro do SARIMA
 
-- **Contra o naive sazonal.** A `rede` **não perde** em nenhuma série nem métrica (reduz o MAE em $47{,}6\%$ em `store_total`, $49{,}9\%$ em `FOODS` e $13{,}5\%$ em `HOBBIES`).
-- **Contra o SARIMA, em `store_total` e `FOODS`.** A `rede` supera o SARIMA com folga nas duas séries (−24,0% e −22,7% no MAE; −24,9% e −19,8% no RMSE), beneficiando-se das covariáveis de calendário e SNAP que o SARIMA univariado não possui. Em `FOODS`, a `rede` também supera ligeiramente o `boosting` no MAE ($172{,}4$ vs. $175{,}6$) e no MASE ($0{,}504$ vs. $0{,}513$), ficando atrás apenas do `linear`.
-- **O que muda em `HOBBIES` em relação a `FOODS`.** Em `HOBBIES` (ajustada separadamente com `preco_HOBBIES`), a `rede` supera o naive sazonal nas três métricas, tem RMSE ligeiramente menor que o `boosting` ($102{,}7$ vs. $105{,}4$), mas **perde para o SARIMA** (+19,6% no MAE e +7,7% no RMSE) e para o `linear`. Pelo mesmo motivo observado no `boosting`, a série de `HOBBIES` é mais ruidosa, sofreu quebra estrutural em 2013 e quase não responde a SNAP/eventos; modelos não lineares com maior número de parâmetros ($R^2 = 0{,}858$ no treino) acabam sobreajustando variações idiossincráticas do treino.
+O código está em `sarimax.py`. Os resíduos do SARIMA ainda têm dependência (Ljung-Box $p < 0{,}001$), concentrada no ciclo mensal das defasagens $29\text{–}32$. Por isso ajustamos uma regressão com erro SARIMA:
+
+- **Erro:** mesma ordem escolhida para o SARIMA em cada série, lida de `selecao/escolhas.json`.
+- **Regressores**, todos conhecidos na origem: `snap_CA`, as dummies de tipo de evento e a de Thanksgiving.
+
+A ordem do erro não é reescolhida, e os regressores foram fixados antes de olhar a validação. O efeito do SNAP é de $+379$ unidades/dia em store_total, $+325$ em FOODS e só $+20$ em HOBBIES, o que bate com o diagnóstico: o SNAP pesa em alimentos, e HOBBIES não tem ciclo mensal. O Ljung-Box dos resíduos ainda rejeita ruído branco ($p < 10^{-6}$), mas o desvio dos resíduos cai em relação ao SARIMA ($390 \to 354$ em store_total, $293 \to 268$ em FOODS e $85 \to 84$ em HOBBIES). As figuras estão em `figuras/sarimax/`.
 
 ## Resumo comparativo da Task 2
 
-| Série | Melhor MAE / MASE | Melhor RMSE | Perdeu para o `naive_sazonal`? | Perdeu para o `SARIMA`? |
-|---|---|---|---|---|
-| `store_total` | `boosting` ($195{,}5$ / $0{,}449$) | `linear` ($241{,}3$) | Nenhum modelo | Nenhum modelo |
-| `FOODS` | `linear` ($122{,}0$ / $0{,}357$) | `linear` ($149{,}2$) | Nenhum modelo | Nenhum modelo |
-| `HOBBIES` | `sarima` ($74{,}0$ / $0{,}810$) | `linear` ($89{,}1$) | Nenhum modelo | `linear` (só MAE/MASE, +2,1%), `boosting` e `rede` |
+As escolhas dentro de cada classe saíram do backtest; a tabela abaixo é **a validação, que só publica**. MAE / RMSE na validação, com o melhor de cada série em negrito:
 
-1. **Importância das features exógenas e de calendário:** em `store_total` e `FOODS`, todas as três classes da Task 2 (`linear`, `boosting` e `rede`) superam com grande margem tanto o `naive_sazonal` quanto o `SARIMA`. O ganho vem sobretudo da inclusão de `snap_CA`, dummies de mês/eventos e múltiplos lags sazonais ($\ge 28$), que capturam o ciclo mensal de compras que sobrava nos resíduos do SARIMA.
-2. **Parcimônia vs. complexidade (linear vs. não lineares):** com features bem construídas a partir do diagnóstico da Task 1, o modelo `linear` (OLS) teve o melhor desempenho global em `FOODS` e o menor RMSE em todas as três séries. Os modelos não lineares (`boosting` e `rede`) tiveram $R^2$ de treino muito superior ($\sim 0{,}94\text{–}0{,}95$ vs. $0{,}82\text{–}0{,}86$), trouxeram ganho em MAE/MASE no agregado da loja (`store_total` com `boosting`), mas sofreram maior variância fora da amostra nas séries mais ruidosas (`HOBBIES`).
+| Modelo | store_total | FOODS | HOBBIES |
+|---|---|---|---|
+| naive sazonal | $459{,}2$ / $655{,}5$ | $343{,}9$ / $420{,}1$ | $102{,}3$ / $146{,}7$ |
+| SARIMA | $314{,}6$ / $400{,}2$ | $220{,}0$ / $268{,}2$ | $77{,}6$ / $92{,}4$ |
+| SARIMAX | $202{,}5$ / $260{,}6$ | $\mathbf{138{,}8}$ / $\mathbf{171{,}3}$ | $78{,}1$ / $89{,}9$ |
+| `linear` | $\mathbf{193{,}5}$ / $\mathbf{245{,}3}$ | $148{,}9$ / $180{,}3$ | $75{,}5$ / $\mathbf{89{,}3}$ |
+| `boosting` | $194{,}4$ / $260{,}2$ | $180{,}3$ / $223{,}4$ | $78{,}6$ / $93{,}5$ |
+| `rede` | $246{,}7$ / $308{,}8$ | $178{,}1$ / $226{,}7$ | $\mathbf{71{,}6}$ / $93{,}3$ |
+
+O MASE segue o MAE (mesma escala por série): o melhor é $0{,}445$ (`linear`) em store_total, $0{,}406$ (SARIMAX) em FOODS e $0{,}784$ (`rede`) em HOBBIES. Os três gráficos estão em `figuras/metricas/`.
+
+- **Contra o naive sazonal.** Nenhuma classe perde em nenhuma série nem métrica. As reduções de MAE vão de $46\%$ a $58\%$ em store_total, de $48\%$ a $60\%$ em FOODS e de $23\%$ a $30\%$ em HOBBIES.
+- **Contra o SARIMA.**
+  - **store_total e FOODS:** as três classes ganham com folga, de $-15\%$ a $-39\%$ no MAE e no RMSE.
+  - **HOBBIES:** a margem é pequena e há derrotas, que declaramos:
+    - o `boosting` perde no MAE e no RMSE ($+1{,}2\%$ nos dois);
+    - a `rede` perde no RMSE ($+1{,}0\%$), embora tenha o menor MAE de todos ($-7{,}8\%$);
+    - o SARIMAX perde no MAE ($+0{,}6\%$);
+    - o `linear` ganha nas duas ($-2{,}7\%$ e $-3{,}3\%$).
+- **O que muda em HOBBIES em relação a FOODS.** Cada série tem ajuste e backtest próprios, e as escolhas mudaram:
+  - **linear:** direta, contra recursiva em FOODS;
+  - **árvore:** rasa, com profundidade 3;
+  - **rede:** a mesma GRU 32 de FOODS.
+
+  Em HOBBIES não há ciclo mensal (o SNAP vale $+20$ contra $+325$ em FOODS), e o sinal é fraco, então as covariáveis ajudam pouco e todos os modelos ficam perto do SARIMA.
+- **Validação contra backtest.** A validação às vezes discorda do backtest, e isso é esperado. Dois exemplos:
+  - em FOODS, o OLS recursivo venceu as $7$ origens do treino, mas na validação erra mais ($148{,}9$) que o OLS direto da Task 2 original ($122{,}0$);
+  - em store_total, a rede escolhida (MLP) erra mais que o boosting.
+
+  Não trocamos nada por isso. O checklist e o enunciado pedem que a validação publique e não escolha, e uma janela só (que começa no domingo de Páscoa) não separa uma margem desse tamanho do ruído.
